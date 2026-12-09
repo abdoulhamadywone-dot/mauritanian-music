@@ -12,7 +12,8 @@ const state = {
   queue: [],
   favorites: readStore("mm_favorites", []),
   playlists: readStore("mm_playlists", []),
-  recentlyPlayed: readStore("mm_recently_played", [])
+  recentlyPlayed: readStore("mm_recently_played", []),
+  followedArtists: readStore("mm_followed_artists", [])
 };
 
 const app = document.querySelector("#app");
@@ -59,7 +60,7 @@ function trackCard(track, index) {
     <div class="mm-track-details">
       <button class="mm-track-title" data-play="${id}">${escapeHtml(track.title)}</button>
       <p>${escapeHtml(track.artist || "Artiste mauritanien")}</p>
-      <div class="mm-track-meta"><span>${escapeHtml(track.genre || "Non classé")}</span>
+      <div class="mm-track-meta"><span>${escapeHtml(track.genre || "Non classé")}${track.language ? ` · ${escapeHtml(track.language)}` : ""}</span>
       <button class="mm-favorite ${isFavorite(track) ? "active" : ""}" data-favorite="${id}" aria-label="Ajouter aux favoris">${isFavorite(track) ? "♥" : "♡"}</button></div>
     </div>
   </article>`;
@@ -84,6 +85,7 @@ function renderNav() {
     <div class="mm-sidebar-label">VOTRE MUSIQUE</div>
     <button class="mm-side-action" data-create-playlist><span>＋</span> Créer une playlist</button>
     <button class="mm-side-action" data-page="bibliotheque"><span>♥</span> Titres favoris</button>
+    <button class="mm-side-action" data-page="artistes-suivis"><span>♫</span> Artistes suivis (${state.followedArtists.length})</button>
     ${state.playlists.map(playlist => `<button class="mm-side-action mm-playlist-link" data-playlist="${escapeHtml(playlist.id)}"><span>▤</span> ${escapeHtml(playlist.name)}</button>`).join("")}
     <div class="mm-sidebar-bottom">
       <a href="#admin">Espace artiste / administration ↗</a>
@@ -105,6 +107,10 @@ function renderHome() {
     tracks = tracks.filter(track => (track.artist || "Artiste mauritanien") === state.artistName);
     title = state.artistName;
     intro = "Morceaux disponibles dans le catalogue de cet artiste.";
+  } else if (state.page === "artistes-suivis") {
+    tracks = tracks.filter(track => state.followedArtists.includes((track.artist || "Artiste mauritanien").trim()));
+    title = "Mes artistes suivis";
+    intro = "Retrouve ici les morceaux des artistes que tu suis sur cet appareil.";
   } else if (state.page === "bibliotheque") {
     tracks = tracks.filter(isFavorite);
     title = "Ma bibliothèque";
@@ -151,7 +157,7 @@ function renderHome() {
         ${artistGroups.length ? `<div class="mm-artists-grid">${artistGroups.map((artist, index) => `<button class="mm-artist-card" data-artist="${escapeHtml(artist.name)}"><span class="mm-artist-avatar mm-artist-avatar-${index % 4}">${escapeHtml(artist.name.slice(0,1).toUpperCase())}</span><strong>${escapeHtml(artist.name)}</strong><small>${artist.count} morceau${artist.count > 1 ? "x" : ""}</small><span class="mm-artist-open">Voir le profil →</span></button>`).join("")}</div>` : `<div class="mm-empty"><h3>Les artistes apparaîtront ici.</h3><p>Publie les premiers morceaux pour créer automatiquement le répertoire des artistes.</p></div>`}
       </section>` : ""}
       <section class="mm-section mm-catalogue">
-        <div class="mm-section-head"><div><p class="mm-kicker">${state.page === "bibliotheque" ? "PERSONNEL" : "LE CATALOGUE"}</p><h2>${title}</h2><p class="mm-section-intro">${intro}</p></div>${state.page === "playlist" ? `<div class="mm-playlist-actions"><button data-rename-playlist>Renommer</button><button data-delete-playlist>Supprimer</button></div>` : ""}</div>
+        <div class="mm-section-head"><div><p class="mm-kicker">${state.page === "bibliotheque" ? "PERSONNEL" : "LE CATALOGUE"}</p><h2>${title}</h2><p class="mm-section-intro">${intro}</p></div>${state.page === "playlist" ? `<div class="mm-playlist-actions"><button data-rename-playlist>Renommer</button><button data-delete-playlist>Supprimer</button></div>` : state.page === "artiste" ? `<button class="mm-follow-artist ${state.followedArtists.includes(state.artistName) ? "following" : ""}" data-follow-artist>${state.followedArtists.includes(state.artistName) ? "✓ Suivi" : "+ Suivre l’artiste"}</button>` : ""}</div>
         <div class="mm-filter-row">
           <div class="mm-filter-groups">
             <div class="mm-genre-chips">${genres.map(g => `<button class="${state.genre === g ? "selected" : ""}" data-genre="${escapeHtml(g)}">${escapeHtml(g)}</button>`).join("")}</div>
@@ -205,6 +211,7 @@ function bindHomeEvents() {
   document.querySelectorAll("[data-play]").forEach(button => button.addEventListener("click", () => playTrack(button.dataset.play)));
   document.querySelectorAll("[data-favorite]").forEach(button => button.addEventListener("click", () => toggleFavorite(button.dataset.favorite)));
   document.querySelectorAll("[data-create-playlist]").forEach(button => button.addEventListener("click", createPlaylist));
+  document.querySelector("[data-follow-artist]")?.addEventListener("click", toggleArtistFollow);
   document.querySelector("[data-rename-playlist]")?.addEventListener("click", renamePlaylist);
   document.querySelector("[data-delete-playlist]")?.addEventListener("click", deletePlaylist);
   document.querySelector("#mm-previous")?.addEventListener("click", playPrevious);
@@ -277,6 +284,13 @@ function createPlaylist() {
   state.selectedPlaylistId = playlist.id;
   state.page = "playlist";
   saveStore("mm_playlists", state.playlists);
+  renderHome();
+}
+function toggleArtistFollow() {
+  const name = state.artistName;
+  if (!name) return;
+  state.followedArtists = state.followedArtists.includes(name) ? state.followedArtists.filter(item => item !== name) : [...state.followedArtists, name];
+  saveStore("mm_followed_artists", state.followedArtists);
   renderHome();
 }
 function renamePlaylist() {
