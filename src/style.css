@@ -385,3 +385,13 @@ body{background:#0b0d0c;color:#f6f3eb}
 .mm-filter-groups{display:grid;gap:8px;min-width:0}
 .mm-language-chips button{border-style:dashed}
 @media(max-width:650px){.mm-filter-groups{width:100%}.mm-language-chips{padding-top:2px}}
+
+/* Playlist controls */
+.mm-list-heading,.mm-list-row{grid-template-columns:34px minmax(110px,1fr) minmax(90px,.55fr) 42px 42px}
+.mm-add-playlist{width:27px;height:27px;border:1px solid #45483e;border-radius:50%;background:transparent;color:#d6a45e;font-size:17px;cursor:pointer}
+.mm-add-playlist:hover{background:#d69a45;color:#17120b;border-color:#d69a45}
+.mm-playlist-link{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:650px){
+ .mm-list-heading,.mm-list-row{grid-template-columns:25px minmax(85px,1fr) 58px 27px 27px;gap:5px}
+ .mm-add-playlist{width:24px;height:24px;font-size:15px}
+}
