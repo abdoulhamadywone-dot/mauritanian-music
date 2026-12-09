@@ -31,7 +31,7 @@ function extensionFor(type) {
 
 function parseRange(value, size) {
   if (!value) return null;
-  const match = /^bytes=(\\d*)-(\\d*)$/.exec(value);
+  const match = /^bytes=(\d*)-(\d*)$/.exec(value);
   if (!match) return { invalid: true };
   let start;
   let end;
