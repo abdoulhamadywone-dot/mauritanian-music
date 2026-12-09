@@ -6,6 +6,7 @@ const state = {
   language: "Toutes",
   page: "accueil",
   artistName: "",
+  albumName: "",
   selectedPlaylistId: "",
   tracks: [],
   currentTrack: null,
@@ -94,7 +95,7 @@ function renderNav() {
   </aside>`;
 }
 function safeSocialUrl(value = "") {
-  try { const url = new URL(String(value).trim()); return ["https:", "http:"].includes(url.protocol) ? url.href : ""; }
+  try { const url = new URL(String(value).trim()); return url.protocol === "https:" ? url.href : ""; }
   catch { return ""; }
 }
 function renderArtistProfile() {
@@ -107,7 +108,7 @@ function renderArtistProfile() {
   const albums = [...new Set(tracks.map(track => (track.album || "").trim()).filter(Boolean))];
   const albumSection = albums.length ? '<section class="mm-artist-albums"><h3>Albums & EP</h3><div class="mm-album-grid">' + albums.map(name => {
     const albumTracks = tracks.filter(track => (track.album || "").trim() === name);
-    return '<article class="mm-album-card"><span class="mm-album-cover">♫</span><div><strong>' + escapeHtml(name) + '</strong><small>' + albumTracks.length + ' morceau(x)</small></div></article>';
+    return '<button type="button" class="mm-album-card" data-album="' + escapeHtml(name) + '"><span class="mm-album-cover">♫</span><div><strong>' + escapeHtml(name) + '</strong><small>' + albumTracks.length + ' morceau(x)</small></div><span class="mm-album-open">Ouvrir →</span></button>';
   }).join("") + '</div></section>' : "";
   return '<section class="mm-artist-profile"><div class="mm-artist-profile-avatar">' + escapeHtml(state.artistName.slice(0,1).toUpperCase()) + '</div><div class="mm-artist-profile-copy"><p class="mm-kicker">PROFIL ARTISTE · MAURITANIE</p><h1>' + escapeHtml(state.artistName) + '</h1><p class="mm-artist-location">' + (profile.artistCity ? "⌖ " + escapeHtml(profile.artistCity) : "Scène musicale mauritanienne") + " · " + tracks.length + ' morceau(x)</p>' +
     (profile.artistBio ? '<p class="mm-artist-bio">' + escapeHtml(profile.artistBio) + '</p>' : '<p class="mm-artist-bio mm-profile-pending">Biographie à compléter depuis l’espace de publication.</p>') +
@@ -129,6 +130,10 @@ function renderHome() {
     tracks = tracks.filter(track => (track.artist || "Artiste mauritanien") === state.artistName);
     title = state.artistName;
     intro = "Morceaux disponibles dans le catalogue de cet artiste.";
+  } else if (state.page === "album") {
+    tracks = tracks.filter(track => (track.artist || "Artiste mauritanien").trim() === state.artistName && (track.album || "").trim() === state.albumName);
+    title = state.albumName;
+    intro = `Sortie de ${state.artistName} · ${tracks.length} morceau${tracks.length > 1 ? "x" : ""}.`;
   } else if (state.page === "artistes-suivis") {
     tracks = tracks.filter(track => state.followedArtists.includes((track.artist || "Artiste mauritanien").trim()));
     title = "Mes artistes suivis";
@@ -179,6 +184,7 @@ function renderHome() {
         ${artistGroups.length ? `<div class="mm-artists-grid">${artistGroups.map((artist, index) => `<button class="mm-artist-card" data-artist="${escapeHtml(artist.name)}"><span class="mm-artist-avatar mm-artist-avatar-${index % 4}">${escapeHtml(artist.name.slice(0,1).toUpperCase())}</span><strong>${escapeHtml(artist.name)}</strong><small>${artist.count} morceau${artist.count > 1 ? "x" : ""}</small><span class="mm-artist-open">Voir le profil →</span></button>`).join("")}</div>` : `<div class="mm-empty"><h3>Les artistes apparaîtront ici.</h3><p>Publie les premiers morceaux pour créer automatiquement le répertoire des artistes.</p></div>`}
       </section>` : ""}
       ${state.page === "artiste" ? renderArtistProfile() : ""}
+      ${state.page === "album" ? `<section class="mm-album-detail-head"><button data-page="artiste">← Retour au profil de ${escapeHtml(state.artistName)}</button><p class="mm-kicker">ALBUM / EP · ${escapeHtml(state.artistName)}</p><h1>${escapeHtml(state.albumName)}</h1></section>` : ""}
       <section class="mm-section mm-catalogue">
         <div class="mm-section-head"><div><p class="mm-kicker">${state.page === "bibliotheque" ? "PERSONNEL" : "LE CATALOGUE"}</p><h2>${title}</h2><p class="mm-section-intro">${intro}</p></div>${state.page === "playlist" ? `<div class="mm-playlist-actions"><button data-rename-playlist>Renommer</button><button data-delete-playlist>Supprimer</button></div>` : state.page === "artiste" ? `<button class="mm-follow-artist ${state.followedArtists.includes(state.artistName) ? "following" : ""}" data-follow-artist>${state.followedArtists.includes(state.artistName) ? "✓ Suivi" : "+ Suivre l’artiste"}</button>` : ""}</div>
         <div class="mm-filter-row">
@@ -221,6 +227,14 @@ function bindHomeEvents() {
     renderHome();
   }));
   document.querySelectorAll("[data-add-playlist]").forEach(button => button.addEventListener("click", () => addTrackToPlaylist(button.dataset.addPlaylist)));
+  document.querySelectorAll("[data-album]").forEach(button => button.addEventListener("click", () => {
+    state.albumName = button.dataset.album;
+    state.page = "album";
+    state.query = "";
+    state.genre = "Tous";
+    state.language = "Toutes";
+    renderHome();
+  }));
   document.querySelectorAll("[data-artist]").forEach(button => button.addEventListener("click", () => {
     state.artistName = button.dataset.artist;
     state.page = "artiste";
@@ -257,6 +271,7 @@ function queueForCurrentPage() {
     return state.tracks.filter(track => (playlist?.trackIds || []).includes(trackId(track)));
   }
   if (state.page === "artiste") return state.tracks.filter(track => (track.artist || "Artiste mauritanien") === state.artistName);
+  if (state.page === "album") return state.tracks.filter(track => (track.artist || "Artiste mauritanien").trim() === state.artistName && (track.album || "").trim() === state.albumName);
   if (state.page === "bibliotheque") return state.tracks.filter(isFavorite);
   return visibleTracks();
 }
