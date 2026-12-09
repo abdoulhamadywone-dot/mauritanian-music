@@ -27,3 +27,13 @@ Apply migrations in numerical order: `0001_catalogue_and_community.sql`, `0002_i
 See `docs/ARTIST-STUDIO.md` for the future artist workspace and release workflow. See `docs/ACCOUNT-SECURITY.md` for the required account, session, verification, password-reset, and artist-ownership security design. See `docs/ARTIST-API-CONTRACT.md` for the proposed route contract, role boundaries, release state machine, and required security tests. These documents are implementation requirements, not active APIs. Migration 0002 only creates the schema; it does not activate authentication.
 
 The current application continues to use R2 as its audio source. This migration does not move or delete any audio files and does not change the existing upload/playback API.
+
+## Local migration checks
+
+Run the repeatable SQLite schema and constraint checks with Python 3 (standard library only):
+
+```bash
+python3 scripts/test-migrations.py
+```
+
+This validates that all three migrations apply in order, expected tables exist, representative valid records can be inserted, invalid role/release/track values are rejected, non-empty ISRC values are unique, and artist deletion cascades to albums. This local check does not apply migrations to Cloudflare D1.
