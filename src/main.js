@@ -7,6 +7,7 @@ const state = {
   page: "accueil",
   artistName: "",
   albumName: "",
+  studioArtistName: "",
   selectedPlaylistId: "",
   tracks: [],
   currentTrack: null,
@@ -89,7 +90,7 @@ function renderNav() {
     <button class="mm-side-action" data-page="artistes-suivis"><span>♫</span> Artistes suivis (${state.followedArtists.length})</button>
     ${state.playlists.map(playlist => `<button class="mm-side-action mm-playlist-link" data-playlist="${escapeHtml(playlist.id)}"><span>▤</span> ${escapeHtml(playlist.name)}</button>`).join("")}
     <div class="mm-sidebar-bottom">
-      <a href="#admin">Espace artiste / administration ↗</a>
+      <button class="mm-studio-link" data-page="studio">Studio Artiste ↗</button>
       <small>La musique de Mauritanie, partout.</small>
     </div>
   </aside>`;
@@ -121,7 +122,11 @@ function renderHome() {
   let tracks = visibleTracks();
   let title = "Toute la musique";
   let intro = "Explore les sons et les voix de Mauritanie.";
-  if (state.page === "playlist") {
+  if (state.page === "studio") {
+    tracks = studioTracks;
+    title = state.studioArtistName || "Studio Artiste";
+    intro = "Les morceaux déjà publiés dans le catalogue de cet artiste.";
+  } else if (state.page === "playlist") {
     const playlist = state.playlists.find(item => item.id === state.selectedPlaylistId);
     tracks = playlist ? tracks.filter(track => (playlist.trackIds || []).includes(trackId(track))) : [];
     title = playlist?.name || "Ma playlist";
@@ -153,6 +158,32 @@ function renderHome() {
   const languages = ["Toutes", ...new Set(all.map(t => t.language).filter(Boolean))];
   const artistNames = [...new Set(all.map(t => (t.artist || "Artiste mauritanien").trim()).filter(Boolean))].sort((a,b) => a.localeCompare(b));
   const artistGroups = artistNames.map(name => ({ name, count: all.filter(t => (t.artist || "Artiste mauritanien").trim() === name).length }));
+  if (!state.studioArtistName || !artistNames.includes(state.studioArtistName)) state.studioArtistName = artistNames[0] || "";
+  const studioTracks = all.filter(track => (track.artist || "Artiste mauritanien").trim() === state.studioArtistName);
+  const studioAlbums = [...new Set(studioTracks.map(track => (track.album || "").trim()).filter(Boolean))];
+  const studioLanguages = [...new Set(studioTracks.map(track => (track.language || "").trim()).filter(Boolean))];
+  const studioProfile = studioTracks.find(track => track.artistBio || track.artistCity || track.artistInstagram || track.artistYoutube) || {};
+  const studioProfileFields = [studioProfile.artistBio, studioProfile.artistCity, studioProfile.artistInstagram, studioProfile.artistYoutube].filter(Boolean).length;
+  const studioProfilePercent = Math.round(studioProfileFields / 4 * 100);
+  const studioPanel = `<section class="mm-studio-panel">
+    <div class="mm-studio-heading"><div><p class="mm-kicker">ESPACE CRÉATEUR · MAURITANIE</p><h1>Studio <em>Artiste.</em></h1><p>Un aperçu de ton catalogue et de ta présence sur Mauritanian Music.</p></div><span class="mm-studio-mark">♫</span></div>
+    <div class="mm-studio-account-note"><span>◉</span><div><strong>Mode aperçu — consultation uniquement</strong><p>La connexion artiste et les outils de modification seront activés après la mise en place des comptes sécurisés.</p></div></div>
+    <label class="mm-studio-select-label">Artiste du catalogue<select id="mm-studio-artist" ${artistNames.length ? "" : "disabled"}>${artistNames.map(name => `<option value="${escapeHtml(name)}" ${name === state.studioArtistName ? "selected" : ""}>${escapeHtml(name)}</option>`).join("")}</select></label>
+    ${state.studioArtistName ? `<div class="mm-studio-stats">
+      <article><span>Morceaux publiés</span><strong>${studioTracks.length}</strong></article>
+      <article><span>Albums / EP</span><strong>${studioAlbums.length}</strong></article>
+      <article><span>Langues représentées</span><strong>${studioLanguages.length}</strong></article>
+    </div>
+    <div class="mm-studio-columns">
+      <section class="mm-studio-card"><div class="mm-studio-card-head"><h3>Profil artiste</h3><strong>${studioProfilePercent}%</strong></div><div class="mm-studio-progress"><span style="width:${studioProfilePercent}%"></span></div><p>${studioProfileFields}/4 informations de profil renseignées.</p><ul>
+        <li class="${studioProfile.artistBio ? "done" : ""}">Biographie ${studioProfile.artistBio ? "✓" : "· à compléter"}</li>
+        <li class="${studioProfile.artistCity ? "done" : ""}">Ville ${studioProfile.artistCity ? "✓" : "· à compléter"}</li>
+        <li class="${studioProfile.artistInstagram ? "done" : ""}">Instagram ${studioProfile.artistInstagram ? "✓" : "· à compléter"}</li>
+        <li class="${studioProfile.artistYoutube ? "done" : ""}">YouTube ${studioProfile.artistYoutube ? "✓" : "· à compléter"}</li>
+      </ul><button data-open-studio-profile ${studioProfileFields ? "" : "disabled"}>Voir le profil public ↗</button></section>
+      <section class="mm-studio-card"><div class="mm-studio-card-head"><h3>Mes sorties</h3><span>${studioAlbums.length} album(s)</span></div>${studioAlbums.length ? `<ul class="mm-studio-release-list">${studioAlbums.map(album => `<li><span class="mm-studio-release-icon">♫</span><span><strong>${escapeHtml(album)}</strong><small>${studioTracks.filter(track => (track.album || "").trim() === album).length} morceau(x) · Disponible</small></span></li>`).join("")}</ul>` : '<p>Aucun album ou EP identifié dans les publications existantes.</p>'}<p class="mm-studio-muted">Les brouillons et programmations seront disponibles après activation des comptes artistes.</p></section>
+    </div>` : '<div class="mm-empty"><h3>Aucun artiste publié pour le moment.</h3><p>Les profils apparaîtront ici après la publication des premiers morceaux.</p></div>'}
+  </section>`;
   const featured = all.slice(0, 4);
   const recentTracks = state.recentlyPlayed.map(id => all.find(track => String(trackId(track)) === String(id))).filter(Boolean).slice(0, 4);
   app.innerHTML = `<div class="mm-app">
@@ -161,8 +192,9 @@ function renderHome() {
       <header class="mm-topbar">
         <div class="mm-history"><button aria-label="Retour" onclick="history.back()">‹</button><button aria-label="Avancer" onclick="history.forward()">›</button></div>
         <label class="mm-search"><span>⌕</span><input id="mm-search-input" type="search" placeholder="Que veux-tu écouter ?" value="${escapeHtml(state.query)}"></label>
-        <a class="mm-admin-pill" href="#admin">Espace artiste ↗</a>
+        <button class="mm-admin-pill" data-page="studio">Studio Artiste ↗</button>
       </header>
+      ${state.page === "studio" ? studioPanel : ""}
       ${state.page === "accueil" && !state.query ? `<section class="mm-welcome">
         <div><p class="mm-kicker">BIENVENUE SUR MAURITANIAN MUSIC</p>
           <h1>La bande-son<br>de <em>notre pays.</em></h1>
@@ -185,7 +217,7 @@ function renderHome() {
       </section>` : ""}
       ${state.page === "artiste" ? renderArtistProfile() : ""}
       ${state.page === "album" ? `<section class="mm-album-detail-head"><button data-page="artiste">← Retour au profil de ${escapeHtml(state.artistName)}</button><p class="mm-kicker">ALBUM / EP · ${escapeHtml(state.artistName)}</p><h1>${escapeHtml(state.albumName)}</h1></section>` : ""}
-      <section class="mm-section mm-catalogue">
+      <section class="mm-section mm-catalogue">${state.page === "studio" ? '<p class="mm-kicker">CATALOGUE DE L’ARTISTE</p>' : ""}
         <div class="mm-section-head"><div><p class="mm-kicker">${state.page === "bibliotheque" ? "PERSONNEL" : "LE CATALOGUE"}</p><h2>${title}</h2><p class="mm-section-intro">${intro}</p></div>${state.page === "playlist" ? `<div class="mm-playlist-actions"><button data-rename-playlist>Renommer</button><button data-delete-playlist>Supprimer</button></div>` : state.page === "artiste" ? `<button class="mm-follow-artist ${state.followedArtists.includes(state.artistName) ? "following" : ""}" data-follow-artist>${state.followedArtists.includes(state.artistName) ? "✓ Suivi" : "+ Suivre l’artiste"}</button>` : ""}</div>
         <div class="mm-filter-row">
           <div class="mm-filter-groups">
@@ -227,6 +259,15 @@ function bindHomeEvents() {
     renderHome();
   }));
   document.querySelectorAll("[data-add-playlist]").forEach(button => button.addEventListener("click", () => addTrackToPlaylist(button.dataset.addPlaylist)));
+  document.querySelector("#mm-studio-artist")?.addEventListener("change", event => {
+    state.studioArtistName = event.target.value;
+    renderHome();
+  });
+  document.querySelector("[data-open-studio-profile]")?.addEventListener("click", () => {
+    state.artistName = state.studioArtistName;
+    state.page = "artiste";
+    renderHome();
+  });
   document.querySelectorAll("[data-album]").forEach(button => button.addEventListener("click", () => {
     state.albumName = button.dataset.album;
     state.page = "album";
@@ -271,6 +312,7 @@ function queueForCurrentPage() {
     return state.tracks.filter(track => (playlist?.trackIds || []).includes(trackId(track)));
   }
   if (state.page === "artiste") return state.tracks.filter(track => (track.artist || "Artiste mauritanien") === state.artistName);
+  if (state.page === "studio") return state.tracks.filter(track => (track.artist || "Artiste mauritanien").trim() === state.studioArtistName);
   if (state.page === "album") return state.tracks.filter(track => (track.artist || "Artiste mauritanien").trim() === state.artistName && (track.album || "").trim() === state.albumName);
   if (state.page === "bibliotheque") return state.tracks.filter(isFavorite);
   return visibleTracks();
