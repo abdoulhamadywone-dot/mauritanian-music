@@ -1,0 +1,102 @@
+# Artist account API contract
+
+## Status
+
+This document is an implementation contract, not an active API. No route below should be presented as available until it has an implementation, automated tests, and a reviewed deployment. Existing public catalogue, audio playback, and admin-token upload routes remain separate.
+
+## Common rules
+
+- All account and artist-management routes require HTTPS.
+- JSON request bodies only, with a small documented maximum size and strict field allowlists.
+- Normalize email addresses consistently before lookup; never disclose whether an address is registered.
+- Use generic authentication and password-reset responses to reduce account enumeration.
+- Passwords are hashed with a dedicated, versioned password-hashing configuration. Never log passwords, raw session tokens, verification tokens, reset tokens, or invitation tokens.
+- Session cookies use Secure, HttpOnly, SameSite=Lax or stricter, Path=/, and an appropriate expiry. Store only a cryptographic hash of the random session token.
+- Rotate session identifiers after login and privilege changes. Revoke sessions on logout, password reset, and account suspension.
+- Apply per-IP and per-account rate limits to registration, login, verification, reset, and invitation flows.
+- Mutating cookie-authenticated requests require a valid Origin and CSRF protection. Reject cross-origin state changes.
+- Use prepared D1 statements. Validate IDs, enum values, lengths, URLs, and state transitions on the server.
+- Every artist-owned read or write checks membership in D1. Browser visibility is never an authorization check.
+- Add an audit record for sensitive account, membership, release, and verification actions. Never include secrets in audit details.
+
+## Identity routes
+
+| Method and path | Purpose | Required protections |
+| --- | --- | --- |
+| POST /api/auth/register | Create a pending account and send verification | Rate limit; generic response; password policy; hashed one-time token |
+| POST /api/auth/login | Authenticate and issue session cookie | Rate limit; constant-shape failure response; active and verified account |
+| POST /api/auth/logout | Revoke current session | CSRF and Origin validation |
+| GET /api/auth/session | Return minimal current-account summary | Valid, unexpired, non-revoked session |
+| POST /api/auth/verify-email | Consume verification token | Hash lookup; expiry; atomic one-time use |
+| POST /api/auth/resend-verification | Send another verification email | Generic response; cooldown; rate limit |
+| POST /api/auth/forgot-password | Start password reset | Generic response; rate limit; no account disclosure |
+| POST /api/auth/reset-password | Change password using reset token | Hash lookup; expiry; atomic one-time use; revoke all sessions |
+| POST /api/auth/change-password | Change password for signed-in user | Current password check; CSRF; rotate/revoke sessions |
+
+## Artist workspace routes
+
+All routes below require an active, verified account and a server-side membership check for the target artist.
+
+| Method and path | Purpose | Authorization |
+| --- | --- | --- |
+| GET /api/studio/artists | List artists the account may manage | Any active membership |
+| GET /api/studio/artists/:artistId | Read managed artist profile | Any active membership |
+| PATCH /api/studio/artists/:artistId | Update profile and HTTPS social links | Owner or editor |
+| GET /api/studio/artists/:artistId/releases | List releases and their states | Owner or editor |
+| POST /api/studio/artists/:artistId/releases | Create a draft release | Owner or editor |
+| PATCH /api/studio/releases/:releaseId | Update a draft release | Owner or editor; verify release belongs to artist |
+| POST /api/studio/releases/:releaseId/submit | Validate and publish or schedule a release | Owner or editor; enforce release workflow |
+| POST /api/studio/releases/:releaseId/archive | Archive a release | Owner or editor; preserve audit history |
+| POST /api/studio/artists/:artistId/invitations | Invite an editor | Owner only |
+| POST /api/studio/invitations/:inviteId/accept | Accept an invitation | Matching verified email; one-time token |
+| DELETE /api/studio/artists/:artistId/members/:userId | Remove an editor | Owner only; prevent accidental loss of last owner |
+| POST /api/studio/artists/:artistId/verification-requests | Submit verification evidence | Owner or editor |
+| GET /api/admin/verification-requests | Review verification queue | Platform administrator only |
+| POST /api/admin/verification-requests/:requestId/review | Approve or reject request | Platform administrator only |
+
+## Release state machine
+
+Allowed transitions:
+
+- draft -> scheduled
+- draft -> published
+- scheduled -> published
+- scheduled -> draft (cancel schedule)
+- published -> archived
+- archived -> draft (restore for editing)
+
+The server must reject all other transitions. A scheduled release is not public before its publication time. The scheduler must re-check status and due time transactionally before publishing. A client-provided timestamp is never trusted as proof that a release is due.
+
+Before publishing, validate that the release has an artist, title, supported release type, valid track ordering, required audio objects, and valid metadata. UPC and ISRC values must be validated and unique when supplied. Explicit-content status must be retained on every track.
+
+## Email delivery
+
+Email verification, password reset, and invitations require a configured provider. Provider credentials belong in Cloudflare Worker secrets, never in Git, browser code, D1 rows, or chat messages. Email links must use a configured canonical application origin and one-time random tokens. Do not enable registration until delivery, expiry, replay, and failure behavior are tested.
+
+## Required security tests
+
+- Registration, verification, login, reset, and invitation rate limits.
+- Expired, malformed, replayed, and already-used tokens.
+- Session expiry, logout revocation, password-reset revocation, and account suspension.
+- CSRF and invalid/missing Origin rejection for every mutation.
+- User A cannot read or modify User B's artist, release, track, or invitation.
+- Editors cannot invite members, transfer ownership, or review verification.
+- Owners cannot remove the final owner without a safe ownership transfer.
+- Non-admin users cannot approve or reject verification requests.
+- Scheduled releases remain private until due and cannot be published twice.
+- Invalid URLs, oversized bodies, unexpected fields, and SQL injection payloads are rejected safely.
+
+## Activation checklist
+
+1. Create Cloudflare D1 and bind it as `DB`; record the database ID in Wrangler configuration.
+2. Apply migrations 0001, 0002, and 0003 once, in order, to the intended database.
+3. Configure an email provider secret and canonical application origin.
+4. Implement the identity routes and security middleware.
+5. Implement membership-checked studio routes and the release state machine.
+6. Add automated tests for every required security case above.
+7. Review logs, rate limits, backup/restore, and operational recovery.
+8. Only after all checks pass, enable account registration and replace the read-only Studio preview.
+
+## Existing platform compatibility
+
+The R2 audio objects and current playback URLs must remain unchanged. The current admin upload-token flow must not be silently replaced until artist upload authorization is complete and tested. D1 is not yet bound in the current Worker configuration, so this contract does not activate any account functionality.
