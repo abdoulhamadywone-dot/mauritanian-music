@@ -6,6 +6,7 @@ const state = {
   language: "Toutes",
   page: "accueil",
   artistName: "",
+  selectedPlaylistId: "",
   tracks: [],
   currentTrack: null,
   favorites: readStore("mm_favorites", []),
@@ -81,6 +82,7 @@ function renderNav() {
     <div class="mm-sidebar-label">VOTRE MUSIQUE</div>
     <button class="mm-side-action" data-create-playlist><span>＋</span> Créer une playlist</button>
     <button class="mm-side-action" data-page="bibliotheque"><span>♥</span> Titres favoris</button>
+    ${state.playlists.map(playlist => `<button class="mm-side-action mm-playlist-link" data-playlist="${escapeHtml(playlist.id)}"><span>▤</span> ${escapeHtml(playlist.name)}</button>`).join("")}
     <div class="mm-sidebar-bottom">
       <a href="#admin">Espace artiste / administration ↗</a>
       <small>La musique de Mauritanie, partout.</small>
@@ -92,7 +94,12 @@ function renderHome() {
   let tracks = visibleTracks();
   let title = "Toute la musique";
   let intro = "Explore les sons et les voix de Mauritanie.";
-  if (state.page === "artiste") {
+  if (state.page === "playlist") {
+    const playlist = state.playlists.find(item => item.id === state.selectedPlaylistId);
+    tracks = playlist ? tracks.filter(track => (playlist.trackIds || []).includes(trackId(track))) : [];
+    title = playlist?.name || "Ma playlist";
+    intro = `${tracks.length} morceau${tracks.length > 1 ? "x" : ""} dans cette playlist, enregistrée sur cet appareil.`;
+  } else if (state.page === "artiste") {
     tracks = tracks.filter(track => (track.artist || "Artiste mauritanien") === state.artistName);
     title = state.artistName;
     intro = "Morceaux disponibles dans le catalogue de cet artiste.";
@@ -145,11 +152,12 @@ function renderHome() {
           </div>
           <span class="mm-result-count">${tracks.length} morceau${tracks.length > 1 ? "x" : ""}</span>
         </div>
-        ${tracks.length ? `<div class="mm-track-list"><div class="mm-list-heading"><span>#</span><span>TITRE</span><span>GENRE</span><span>FAVORI</span></div>${tracks.map((track, index) => `<div class="mm-list-row">
+        ${tracks.length ? `<div class="mm-track-list"><div class="mm-list-heading"><span>#</span><span>TITRE</span><span>GENRE / LANGUE</span><span>FAVORI</span><span>PLAYLIST</span></div>${tracks.map((track, index) => `<div class="mm-list-row">
           <button class="mm-list-play" data-play="${escapeHtml(trackId(track))}">▶</button>
           <div class="mm-list-name"><strong>${escapeHtml(track.title)}</strong><small>${escapeHtml(track.artist || "Artiste mauritanien")}</small></div>
           <span class="mm-list-genre">${escapeHtml(track.genre || "Non classé")}${track.language ? ` · ${escapeHtml(track.language)}` : ""}</span>
           <button class="mm-favorite ${isFavorite(track) ? "active" : ""}" data-favorite="${escapeHtml(trackId(track))}">${isFavorite(track) ? "♥" : "♡"}</button>
+          <button class="mm-add-playlist" data-add-playlist="${escapeHtml(trackId(track))}" aria-label="Ajouter à une playlist">＋</button>
         </div>`).join("")}</div>` : `<div class="mm-empty mm-empty-small"><p>${state.page === "bibliotheque" ? "Tes titres favoris apparaîtront ici." : "Aucun morceau ne correspond à cette recherche pour le moment."}</p>${state.page === "bibliotheque" ? '<button data-page="explorer">Explorer le catalogue</button>' : ""}</div>`}
       </section>
       <footer class="mm-footer"><span>MAURITANIAN MUSIC</span><span>Une scène. Plusieurs langues. Une identité musicale.</span><span>© 2026</span></footer>
@@ -168,6 +176,15 @@ function renderPlayer() {
 }
 function bindHomeEvents() {
   document.querySelectorAll("[data-page]").forEach(button => button.addEventListener("click", () => setPage(button.dataset.page)));
+  document.querySelectorAll("[data-playlist]").forEach(button => button.addEventListener("click", () => {
+    state.selectedPlaylistId = button.dataset.playlist;
+    state.page = "playlist";
+    state.query = "";
+    state.genre = "Tous";
+    state.language = "Toutes";
+    renderHome();
+  }));
+  document.querySelectorAll("[data-add-playlist]").forEach(button => button.addEventListener("click", () => addTrackToPlaylist(button.dataset.addPlaylist)));
   document.querySelectorAll("[data-artist]").forEach(button => button.addEventListener("click", () => {
     state.artistName = button.dataset.artist;
     state.page = "artiste";
@@ -217,9 +234,29 @@ function toggleFavorite(id) {
 function createPlaylist() {
   const name = prompt("Quel nom veux-tu donner à ta playlist ?");
   if (!name?.trim()) return;
-  state.playlists.push({ id: crypto.randomUUID(), name: name.trim(), createdAt: new Date().toISOString() });
+  const playlist = { id: crypto.randomUUID(), name: name.trim(), trackIds: [], createdAt: new Date().toISOString() };
+  state.playlists.push(playlist);
+  state.selectedPlaylistId = playlist.id;
   saveStore("mm_playlists", state.playlists);
-  alert("Playlist créée sur cet appareil. La synchronisation avec un compte viendra dans une prochaine version.");
+  state.page = "playlist";
+  saveStore("mm_playlists", state.playlists);
+  renderHome();
+}
+function addTrackToPlaylist(id) {
+  if (!state.playlists.length) {
+    alert("Crée d'abord une playlist avec le bouton « Créer une playlist ».");
+    return;
+  }
+  const choices = state.playlists.map((playlist, index) => `${index + 1}. ${playlist.name}`).join("\\n");
+  const answer = prompt(`Dans quelle playlist ajouter ce morceau ?\\n${choices}\\n\\nEntre le numéro :`);
+  const index = Number(answer) - 1;
+  if (!Number.isInteger(index) || index < 0 || index >= state.playlists.length) return;
+  const playlist = state.playlists[index];
+  if (!playlist.trackIds.includes(id)) playlist.trackIds.push(id);
+  saveStore("mm_playlists", state.playlists);
+  state.selectedPlaylistId = playlist.id;
+  state.page = "playlist";
+  renderHome();
 }
 audio.addEventListener("ended", () => {
   isPlaying = false;
