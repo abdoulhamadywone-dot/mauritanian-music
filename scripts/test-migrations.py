@@ -129,7 +129,23 @@ def main():
         "INSERT INTO users (id, email, password_hash, display_name) VALUES (?, ?, ?, ?)",
         ("user-duplicate", "ARTIST@example.test", "hash", "Duplicate Email"),
     )
-    print("PASS role, account-status, invite-role, email uniqueness, release-type, track-number, and explicit-content constraints")
+    expect_integrity_error(
+        db,
+        "INSERT INTO albums (id, artist_id, title, slug, release_type, status) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        ("album-bad-status", "artist-1", "Bad Status", "bad-status", "single", "queued"),
+    )
+    expect_integrity_error(
+        db,
+        "INSERT INTO artists (id, slug, display_name, verified) VALUES (?, ?, ?, ?)",
+        ("artist-bad", "artist-bad", "Bad Artist", 2),
+    )
+    expect_integrity_error(
+        db,
+        "INSERT INTO artist_memberships (artist_id, user_id, role) VALUES (?, ?, ?)",
+        ("missing-artist", "user-1", "editor"),
+    )
+    print("PASS role, account-status, invite-role, email uniqueness, release-type/status, track-number, explicit-content, verification flag, and foreign-key constraints")
 
     db.execute(
         "INSERT INTO tracks (id, artist_id, album_id, r2_key, title, isrc) "
@@ -142,7 +158,25 @@ def main():
         "VALUES (?, ?, ?, ?, ?, ?)",
         ("track-3", "artist-1", "album-1", "tracks/third.mp3", "Third", "TEST12345678"),
     )
-    print("PASS non-empty ISRC uniqueness")
+    expect_integrity_error(
+        db,
+        "INSERT INTO tracks (id, artist_id, album_id, r2_key, title) VALUES (?, ?, ?, ?, ?)",
+        ("track-duplicate-key", "artist-1", "album-1", "tracks/test.mp3", "Duplicate object"),
+    )
+    print("PASS non-empty ISRC and R2 object-key uniqueness")
+
+    db.execute(
+        "INSERT INTO artist_verification_requests "
+        "(id, artist_id, submitted_by_user_id, status) VALUES (?, ?, ?, ?)",
+        ("verification-1", "artist-1", "user-1", "pending"),
+    )
+    expect_integrity_error(
+        db,
+        "INSERT INTO artist_verification_requests "
+        "(id, artist_id, submitted_by_user_id, status) VALUES (?, ?, ?, ?)",
+        ("verification-bad", "artist-1", "user-1", "verified"),
+    )
+    print("PASS verification request state constraints")
 
     db.execute("DELETE FROM artists WHERE id = ?", ("artist-1",))
     remaining = db.execute(
