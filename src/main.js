@@ -9,6 +9,7 @@ const state = {
   selectedPlaylistId: "",
   tracks: [],
   currentTrack: null,
+  queue: [],
   favorites: readStore("mm_favorites", []),
   playlists: readStore("mm_playlists", [])
 };
@@ -144,7 +145,7 @@ function renderHome() {
         ${artistGroups.length ? `<div class="mm-artists-grid">${artistGroups.map((artist, index) => `<button class="mm-artist-card" data-artist="${escapeHtml(artist.name)}"><span class="mm-artist-avatar mm-artist-avatar-${index % 4}">${escapeHtml(artist.name.slice(0,1).toUpperCase())}</span><strong>${escapeHtml(artist.name)}</strong><small>${artist.count} morceau${artist.count > 1 ? "x" : ""}</small><span class="mm-artist-open">Voir le profil →</span></button>`).join("")}</div>` : `<div class="mm-empty"><h3>Les artistes apparaîtront ici.</h3><p>Publie les premiers morceaux pour créer automatiquement le répertoire des artistes.</p></div>`}
       </section>` : ""}
       <section class="mm-section mm-catalogue">
-        <div class="mm-section-head"><div><p class="mm-kicker">${state.page === "bibliotheque" ? "PERSONNEL" : "LE CATALOGUE"}</p><h2>${title}</h2><p class="mm-section-intro">${intro}</p></div></div>
+        <div class="mm-section-head"><div><p class="mm-kicker">${state.page === "bibliotheque" ? "PERSONNEL" : "LE CATALOGUE"}</p><h2>${title}</h2><p class="mm-section-intro">${intro}</p></div>${state.page === "playlist" ? `<div class="mm-playlist-actions"><button data-rename-playlist>Renommer</button><button data-delete-playlist>Supprimer</button></div>` : ""}</div>
         <div class="mm-filter-row">
           <div class="mm-filter-groups">
             <div class="mm-genre-chips">${genres.map(g => `<button class="${state.genre === g ? "selected" : ""}" data-genre="${escapeHtml(g)}">${escapeHtml(g)}</button>`).join("")}</div>
@@ -170,7 +171,7 @@ function renderPlayer() {
   const track = state.currentTrack;
   return `<div class="mm-player-bar">
     <div class="mm-now-playing">${track ? `<div class="mm-mini-cover">♪</div><div><strong>${escapeHtml(track.title)}</strong><small>${escapeHtml(track.artist)}</small></div><button class="mm-favorite ${isFavorite(track) ? "active" : ""}" data-favorite="${escapeHtml(trackId(track))}">${isFavorite(track) ? "♥" : "♡"}</button>` : `<div class="mm-mini-cover">♫</div><div><strong>Prêt à écouter ?</strong><small>Choisis un morceau du catalogue</small></div>`}</div>
-    <div class="mm-player-controls"><button id="mm-play-toggle" aria-label="${isPlaying ? "Pause" : "Lecture"}">${isPlaying ? "Ⅱ" : "▶"}</button><div class="mm-player-caption">${track ? escapeHtml(track.title) : "Mauritanian Music"}</div></div>
+    <div class="mm-player-controls"><div class="mm-player-buttons"><button id="mm-previous" aria-label="Morceau précédent">|◀</button><button id="mm-play-toggle" aria-label="${isPlaying ? "Pause" : "Lecture"}">${isPlaying ? "Ⅱ" : "▶"}</button><button id="mm-next" aria-label="Morceau suivant">▶|</button></div><div class="mm-player-caption">${track ? escapeHtml(track.title) : "Mauritanian Music"}</div></div>
     <div class="mm-player-volume"><span>♫</span><div class="mm-volume-line"></div></div>
   </div>`;
 }
@@ -198,6 +199,10 @@ function bindHomeEvents() {
   document.querySelectorAll("[data-play]").forEach(button => button.addEventListener("click", () => playTrack(button.dataset.play)));
   document.querySelectorAll("[data-favorite]").forEach(button => button.addEventListener("click", () => toggleFavorite(button.dataset.favorite)));
   document.querySelectorAll("[data-create-playlist]").forEach(button => button.addEventListener("click", createPlaylist));
+  document.querySelector("[data-rename-playlist]")?.addEventListener("click", renamePlaylist);
+  document.querySelector("[data-delete-playlist]")?.addEventListener("click", deletePlaylist);
+  document.querySelector("#mm-previous")?.addEventListener("click", playPrevious);
+  document.querySelector("#mm-next")?.addEventListener("click", playNext);
   const search = document.querySelector("#mm-search-input");
   search?.addEventListener("input", event => {
     state.query = event.target.value;
@@ -210,15 +215,40 @@ function bindHomeEvents() {
   });
   document.querySelector("#mm-play-toggle")?.addEventListener("click", togglePlayback);
 }
-async function playTrack(id) {
+function queueForCurrentPage() {
+  if (state.page === "playlist") {
+    const playlist = state.playlists.find(item => item.id === state.selectedPlaylistId);
+    return state.tracks.filter(track => (playlist?.trackIds || []).includes(trackId(track)));
+  }
+  if (state.page === "artiste") return state.tracks.filter(track => (track.artist || "Artiste mauritanien") === state.artistName);
+  if (state.page === "bibliotheque") return state.tracks.filter(isFavorite);
+  return visibleTracks();
+}
+async function playTrack(id, keepQueue = false) {
   const track = state.tracks.find(item => String(trackId(item)) === String(id));
   if (!track) return;
   if (state.currentTrack && trackId(state.currentTrack) === trackId(track)) return togglePlayback();
+  if (!keepQueue) state.queue = queueForCurrentPage();
+  if (!state.queue.some(item => trackId(item) === trackId(track))) state.queue.push(track);
   state.currentTrack = track;
   audio.src = track.url;
   try { await audio.play(); isPlaying = true; }
   catch { isPlaying = false; }
   renderHome();
+}
+function playNext() {
+  if (!state.currentTrack) return;
+  const index = state.queue.findIndex(track => trackId(track) === trackId(state.currentTrack));
+  const next = state.queue[index + 1];
+  if (next) playTrack(trackId(next), true);
+}
+function playPrevious() {
+  if (!state.currentTrack) return;
+  if (audio.currentTime > 3) { audio.currentTime = 0; return; }
+  const index = state.queue.findIndex(track => trackId(track) === trackId(state.currentTrack));
+  const previous = state.queue[index - 1];
+  if (previous) playTrack(trackId(previous), true);
+  else audio.currentTime = 0;
 }
 function togglePlayback() {
   if (!state.currentTrack) return;
@@ -241,6 +271,24 @@ function createPlaylist() {
   saveStore("mm_playlists", state.playlists);
   renderHome();
 }
+function renamePlaylist() {
+  const playlist = state.playlists.find(item => item.id === state.selectedPlaylistId);
+  if (!playlist) return;
+  const name = prompt("Nouveau nom de la playlist :", playlist.name);
+  if (!name?.trim()) return;
+  playlist.name = name.trim().slice(0, 60);
+  saveStore("mm_playlists", state.playlists);
+  renderHome();
+}
+function deletePlaylist() {
+  const playlist = state.playlists.find(item => item.id === state.selectedPlaylistId);
+  if (!playlist || !confirm(`Supprimer la playlist « ${playlist.name} » ?`)) return;
+  state.playlists = state.playlists.filter(item => item.id !== playlist.id);
+  state.selectedPlaylistId = "";
+  state.page = "bibliotheque";
+  saveStore("mm_playlists", state.playlists);
+  renderHome();
+}
 function addTrackToPlaylist(id) {
   if (!state.playlists.length) {
     alert("Crée d'abord une playlist avec le bouton « Créer une playlist ».");
@@ -260,10 +308,8 @@ function addTrackToPlaylist(id) {
 }
 audio.addEventListener("ended", () => {
   isPlaying = false;
-  const index = state.tracks.findIndex(track => trackId(track) === trackId(state.currentTrack));
-  const next = state.tracks[index + 1];
-  if (next) playTrack(trackId(next));
-  else renderHome();
+  playNext();
+  if (!isPlaying) renderHome();
 });
 audio.addEventListener("pause", () => { isPlaying = false; });
 audio.addEventListener("play", () => { isPlaying = true; });
