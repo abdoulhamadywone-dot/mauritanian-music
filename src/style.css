@@ -249,7 +249,7 @@ body{background:#0b0d0c;color:#f6f3eb}
 .mm-search{width:min(390px,55%);height:40px;display:flex;align-items:center;gap:10px;background:#20231e;border:1px solid #373b32;border-radius:22px;padding:0 15px;color:#d69a45}
 .mm-search input{width:100%;background:transparent;border:0;outline:0;color:#f7f3ea;font-size:12px}
 .mm-search input::placeholder{color:#898b80}
-.mm-admin-pill{margin-left:auto;padding:10px 15px;border:1px solid #685238;border-radius:22px;color:#e6b86b;font-size:11px;white-space:nowrap}
+.mm-admin-pill{background:transparent;cursor:pointer;margin-left:auto;padding:10px 15px;border:1px solid #685238;border-radius:22px;color:#e6b86b;font-size:11px;white-space:nowrap}
 .mm-admin-pill:hover{background:#d69a45;color:#17120b}
 .mm-welcome{display:grid;grid-template-columns:1fr .88fr;gap:35px;align-items:center;padding:58px 0 52px}
 .mm-welcome h1{font:600 clamp(42px,5vw,68px)/1.02 Georgia,serif;letter-spacing:-2px;margin:17px 0}
