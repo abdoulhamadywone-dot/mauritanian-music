@@ -19,6 +19,12 @@ Existing album rows default to `published` to preserve their current meaning. Ex
 5. Server-side authorization checks the artist membership and role on every operation.
 6. Only platform administrators can approve or reject verification requests.
 
+## Current interface preview
+
+The listening app now includes a read-only Studio Artiste preview. It selects an artist from the published R2 catalogue and derives published-track, album/EP and language counts, plus a profile-completion checklist from actual metadata. It links to the artist's public profile and filters the catalogue to that artist.
+
+The preview deliberately has no edit, publish, delete, or account controls. It is not authentication and does not grant ownership. These actions remain disabled until secure account sessions, membership checks and protected Worker routes exist.
+
 ## Not active yet
 
 This migration is a data-model preparation only. The Worker currently has no D1 binding, no artist account login, no release CRUD endpoints, no scheduler, and no verification-review interface. Do not expose the release status fields as editable until authentication, ownership checks, validation, audit logging and the corresponding API routes have been implemented and tested.
