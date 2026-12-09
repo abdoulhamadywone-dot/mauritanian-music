@@ -426,3 +426,11 @@ body{background:#0b0d0c;color:#f6f3eb}
 @media(max-width:650px){.mm-artist-profile{align-items:flex-start;gap:14px;padding:17px}.mm-artist-profile-avatar{width:74px;height:74px;font-size:36px}.mm-artist-profile-copy h1{font-size:28px}.mm-artist-bio{font-size:11px}}
 
 .mm-artist-albums{margin:0 0 24px}.mm-artist-albums h3{margin:0 0 12px;color:#f7f3ea;font:22px Georgia,serif}.mm-album-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px}.mm-album-card{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid #383b31;border-radius:10px;background:#191d17}.mm-album-cover{width:48px;height:48px;display:grid;place-items:center;border-radius:6px;background:linear-gradient(145deg,#b8874a,#315b4b);color:#fff3db;font-size:22px}.mm-album-card strong,.mm-album-card small{display:block}.mm-album-card strong{color:#f7f3ea;font-size:12px}.mm-album-card small{margin-top:5px;color:#a8a99d;font-size:10px}
+
+/* Clickable album cards and album release detail header */
+.mm-album-card{width:100%;text-align:left;cursor:pointer;color:inherit;font:inherit;transition:transform .18s ease,border-color .18s ease}
+.mm-album-card:hover{transform:translateY(-2px);border-color:#b8874a}
+.mm-album-open{margin-left:auto;color:#d6a45e;font-size:10px;white-space:nowrap}
+.mm-album-detail-head{margin:16px 0 22px;padding:22px;border:1px solid #383b31;border-radius:14px;background:linear-gradient(120deg,#24271e,#171a15)}
+.mm-album-detail-head button{padding:8px 0;border:0;background:none;color:#d6a45e;font-size:11px;cursor:pointer}
+.mm-album-detail-head h1{margin:8px 0 0;color:#f7f3ea;font:600 clamp(28px,5vw,44px) Georgia,serif}
