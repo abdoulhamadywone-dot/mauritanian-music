@@ -434,3 +434,40 @@ body{background:#0b0d0c;color:#f6f3eb}
 .mm-album-detail-head{margin:16px 0 22px;padding:22px;border:1px solid #383b31;border-radius:14px;background:linear-gradient(120deg,#24271e,#171a15)}
 .mm-album-detail-head button{padding:8px 0;border:0;background:none;color:#d6a45e;font-size:11px;cursor:pointer}
 .mm-album-detail-head h1{margin:8px 0 0;color:#f7f3ea;font:600 clamp(28px,5vw,44px) Georgia,serif}
+
+/* Artist studio: read-only dashboard shell backed by the live R2 catalogue */
+.mm-studio-link{display:block;width:100%;padding:10px 0;border:0;background:none;color:#d6a45e;text-align:left;font:inherit;font-size:12px;cursor:pointer}
+.mm-studio-panel{margin:16px 0 28px;padding:clamp(18px,3vw,30px);border:1px solid #393b31;border-radius:16px;background:linear-gradient(135deg,#20231c,#141612)}
+.mm-studio-heading{display:flex;align-items:center;justify-content:space-between;gap:20px}
+.mm-studio-heading h1{margin:4px 0;color:#f7f3ea;font:600 clamp(30px,5vw,48px) Georgia,serif}
+.mm-studio-heading h1 em{color:#d6a45e;font-weight:400}
+.mm-studio-heading p:not(.mm-kicker){max-width:560px;color:#b8b1a4;font-size:13px}
+.mm-studio-mark{display:grid;place-items:center;width:64px;height:64px;border:1px solid #8e693d;border-radius:18px;color:#e6b86b;font-size:32px}
+.mm-studio-account-note{display:flex;gap:12px;margin:22px 0;padding:14px;border:1px solid #735b35;border-radius:10px;background:#2a2419;color:#e6b86b}
+.mm-studio-account-note>span{font-size:20px}
+.mm-studio-account-note strong{font-size:12px}
+.mm-studio-account-note p{margin:5px 0 0;color:#c8bda9;font-size:11px;line-height:1.5}
+.mm-studio-select-label{display:grid;gap:8px;max-width:420px;margin:18px 0;color:#c8bda9;font-size:11px}
+.mm-studio-select-label select{width:100%;padding:12px;border:1px solid #45483d;border-radius:8px;background:#10120f;color:#f7f3ea}
+.mm-studio-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:20px 0}
+.mm-studio-stats article{padding:17px;border:1px solid #373a30;border-radius:10px;background:#191c16}
+.mm-studio-stats span{display:block;color:#aaa494;font-size:11px}
+.mm-studio-stats strong{display:block;margin-top:7px;color:#f7f3ea;font-size:28px}
+.mm-studio-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.mm-studio-card{padding:18px;border:1px solid #373a30;border-radius:10px;background:#191c16}
+.mm-studio-card-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.mm-studio-card h3{margin:0;color:#f7f3ea;font:600 17px Georgia,serif}
+.mm-studio-card-head strong,.mm-studio-card-head>span{color:#e6b86b;font-size:12px}
+.mm-studio-progress{height:6px;margin:16px 0 9px;overflow:hidden;border-radius:9px;background:#36382f}
+.mm-studio-progress span{display:block;height:100%;border-radius:9px;background:#d69a45}
+.mm-studio-card p,.mm-studio-muted{color:#aaa494;font-size:11px;line-height:1.5}
+.mm-studio-card ul{display:grid;gap:8px;margin:14px 0;padding:0;list-style:none;color:#b8b1a4;font-size:11px}
+.mm-studio-card li.done{color:#d9bd88}
+.mm-studio-card>button{padding:9px 12px;border:1px solid #80613b;border-radius:7px;background:transparent;color:#e6b86b;font-size:11px;cursor:pointer}
+.mm-studio-card>button:disabled{opacity:.4;cursor:not-allowed}
+.mm-studio-release-list li{display:flex;align-items:center;gap:10px}
+.mm-studio-release-list li>span:last-child{display:grid;gap:4px}
+.mm-studio-release-list strong{color:#f7f3ea;font-size:12px}
+.mm-studio-release-list small{color:#aaa494;font-size:10px}
+.mm-studio-release-icon{display:grid;place-items:center;width:34px;height:34px;border-radius:8px;background:#29271e;color:#e6b86b}
+@media(max-width:720px){.mm-studio-columns{grid-template-columns:1fr}.mm-studio-stats{gap:7px}.mm-studio-stats article{padding:12px}.mm-studio-stats span{font-size:10px}.mm-studio-stats strong{font-size:23px}.mm-studio-mark{width:48px;height:48px}.mm-studio-panel{padding:16px}}
