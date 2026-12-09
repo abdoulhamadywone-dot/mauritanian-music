@@ -246,11 +246,12 @@ function addTrackToPlaylist(id) {
     alert("Crée d'abord une playlist avec le bouton « Créer une playlist ».");
     return;
   }
-  const choices = state.playlists.map((playlist, index) => `${index + 1}. ${playlist.name}`).join("\\n");
-  const answer = prompt(`Dans quelle playlist ajouter ce morceau ?\\n${choices}\\n\\nEntre le numéro :`);
+  const choices = state.playlists.map((playlist, index) => `${index + 1}. ${playlist.name}`).join("\n");
+  const answer = prompt(`Dans quelle playlist ajouter ce morceau ?\n${choices}\n\nEntre le numéro :`);
   const index = Number(answer) - 1;
   if (!Number.isInteger(index) || index < 0 || index >= state.playlists.length) return;
   const playlist = state.playlists[index];
+  playlist.trackIds ||= [];
   if (!playlist.trackIds.includes(id)) playlist.trackIds.push(id);
   saveStore("mm_playlists", state.playlists);
   state.selectedPlaylistId = playlist.id;
