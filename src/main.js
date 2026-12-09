@@ -4,6 +4,7 @@ const state = {
   query: "",
   genre: "Tous",
   page: "accueil",
+  artistName: "",
   tracks: [],
   currentTrack: null,
   favorites: readStore("mm_favorites", []),
@@ -71,6 +72,7 @@ function renderNav() {
       <button class="${state.page === "accueil" ? "active" : ""}" data-page="accueil"><span>⌂</span> Accueil</button>
       <button class="${state.page === "explorer" ? "active" : ""}" data-page="explorer"><span>⌕</span> Explorer</button>
       <button class="${state.page === "bibliotheque" ? "active" : ""}" data-page="bibliotheque"><span>▤</span> Ma bibliothèque</button>
+      <button class="${state.page === "artistes" || state.page === "artiste" ? "active" : ""}" data-page="artistes"><span>♫</span> Artistes</button>
     </nav>
     <div class="mm-sidebar-rule"></div>
     <div class="mm-sidebar-label">VOTRE MUSIQUE</div>
@@ -87,7 +89,11 @@ function renderHome() {
   let tracks = visibleTracks();
   let title = "Toute la musique";
   let intro = "Explore les sons et les voix de Mauritanie.";
-  if (state.page === "bibliotheque") {
+  if (state.page === "artiste") {
+    tracks = tracks.filter(track => (track.artist || "Artiste mauritanien") === state.artistName);
+    title = state.artistName;
+    intro = "Morceaux disponibles dans le catalogue de cet artiste.";
+  } else if (state.page === "bibliotheque") {
     tracks = tracks.filter(isFavorite);
     title = "Ma bibliothèque";
     intro = "Tes titres favoris, enregistrés sur cet appareil.";
@@ -99,6 +105,8 @@ function renderHome() {
     intro = `Résultats pour « ${escapeHtml(state.query)} ».`;
   }
   const genres = ["Tous", ...new Set(all.map(t => t.genre).filter(Boolean))];
+  const artistNames = [...new Set(all.map(t => (t.artist || "Artiste mauritanien").trim()).filter(Boolean))].sort((a,b) => a.localeCompare(b));
+  const artistGroups = artistNames.map(name => ({ name, count: all.filter(t => (t.artist || "Artiste mauritanien").trim() === name).length }));
   const featured = all.slice(0, 4);
   app.innerHTML = `<div class="mm-app">
     ${renderNav()}
@@ -119,6 +127,10 @@ function renderHome() {
       ${state.page === "accueil" && !state.query ? `<section class="mm-section mm-featured-section">
         <div class="mm-section-head"><div><p class="mm-kicker">À ÉCOUTER</p><h2>Dans la sélection</h2></div><button data-page="explorer" class="mm-text-link">Tout explorer →</button></div>
         ${featured.length ? `<div class="mm-featured-grid">${featured.map(trackCard).join("")}</div>` : `<div class="mm-empty"><span>♫</span><h3>La scène mauritanienne arrive ici.</h3><p>Les morceaux publiés apparaîtront automatiquement dans cette sélection.</p><a href="#admin">Ajouter un premier morceau ↗</a></div>`}
+      </section>` : ""}
+      ${state.page === "artistes" ? `<section class="mm-section mm-artists-section">
+        <div class="mm-section-head"><div><p class="mm-kicker">LA SCÈNE LOCALE</p><h2>Les artistes</h2><p class="mm-section-intro">Découvre les artistes représentés par les morceaux déjà publiés sur la plateforme.</p></div></div>
+        ${artistGroups.length ? `<div class="mm-artists-grid">${artistGroups.map((artist, index) => `<button class="mm-artist-card" data-artist="${escapeHtml(artist.name)}"><span class="mm-artist-avatar mm-artist-avatar-${index % 4}">${escapeHtml(artist.name.slice(0,1).toUpperCase())}</span><strong>${escapeHtml(artist.name)}</strong><small>${artist.count} morceau${artist.count > 1 ? "x" : ""}</small><span class="mm-artist-open">Voir le profil →</span></button>`).join("")}</div>` : `<div class="mm-empty"><h3>Les artistes apparaîtront ici.</h3><p>Publie les premiers morceaux pour créer automatiquement le répertoire des artistes.</p></div>`}
       </section>` : ""}
       <section class="mm-section mm-catalogue">
         <div class="mm-section-head"><div><p class="mm-kicker">${state.page === "bibliotheque" ? "PERSONNEL" : "LE CATALOGUE"}</p><h2>${title}</h2><p class="mm-section-intro">${intro}</p></div></div>
@@ -149,6 +161,13 @@ function renderPlayer() {
 }
 function bindHomeEvents() {
   document.querySelectorAll("[data-page]").forEach(button => button.addEventListener("click", () => setPage(button.dataset.page)));
+  document.querySelectorAll("[data-artist]").forEach(button => button.addEventListener("click", () => {
+    state.artistName = button.dataset.artist;
+    state.page = "artiste";
+    state.query = "";
+    state.genre = "Tous";
+    renderHome();
+  }));
   document.querySelectorAll("[data-genre]").forEach(button => button.addEventListener("click", () => { state.genre = button.dataset.genre; renderHome(); }));
   document.querySelectorAll("[data-play]").forEach(button => button.addEventListener("click", () => playTrack(button.dataset.play)));
   document.querySelectorAll("[data-favorite]").forEach(button => button.addEventListener("click", () => toggleFavorite(button.dataset.favorite)));
