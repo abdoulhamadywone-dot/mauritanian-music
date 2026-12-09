@@ -395,3 +395,15 @@ body{background:#0b0d0c;color:#f6f3eb}
  .mm-list-heading,.mm-list-row{grid-template-columns:25px minmax(85px,1fr) 58px 27px 27px;gap:5px}
  .mm-add-playlist{width:24px;height:24px;font-size:15px}
 }
+
+
+/* Playback queue and playlist management */
+.mm-player-buttons{display:flex;align-items:center;justify-content:center;gap:14px}
+.mm-player-buttons button{width:30px;height:30px;border:0;border-radius:50%;background:transparent;color:#c9c6bb;font-size:12px;cursor:pointer}
+.mm-player-buttons button:hover{color:#e6b86b}
+.mm-player-buttons #mm-play-toggle{width:35px;height:35px;background:#d69a45;color:#17120b;font-size:14px}
+.mm-playlist-actions{display:flex;gap:8px;flex-wrap:wrap}
+.mm-playlist-actions button{padding:8px 12px;border:1px solid #514632;border-radius:18px;background:transparent;color:#d6a45e;font-size:10px;cursor:pointer}
+.mm-playlist-actions button:hover{background:#d69a45;color:#17120b}
+.mm-playlist-actions button[data-delete-playlist]{border-color:#65433b;color:#d99b86}
+@media(max-width:650px){.mm-player-buttons{gap:4px}.mm-player-buttons button{width:25px;height:28px;font-size:10px}.mm-player-buttons #mm-play-toggle{width:35px;height:35px}}
