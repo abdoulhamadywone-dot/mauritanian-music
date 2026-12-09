@@ -153,7 +153,7 @@ function renderHome() {
         <div class="mm-featured-grid">${recentTracks.map(trackCard).join("")}</div>
       </section>` : ""}
       ${state.page === "artistes" ? `<section class="mm-section mm-artists-section">
-        <div class="mm-section-head"><div><p class="mm-kicker">LA SCÈNE LOCALE</p><h2>Les artistes</h2><p class="mm-section-intro">Découvre les artistes représentés par les morceaux déjà publiés sur la plateforme.</p></div></div>
+        <div class="mm-section-head"><div><p class="mm-kicker">LA SCÈNE LOCALE</p><h2>Les artistes</h2><p class="mm-section-intro">Découvre les artistes représentés par les morceaux déjà publiés sur la plateforme.</p></div><button class="mm-follow-artist" data-page="artistes-suivis">♫ Mes artistes suivis (${state.followedArtists.length})</button></div>
         ${artistGroups.length ? `<div class="mm-artists-grid">${artistGroups.map((artist, index) => `<button class="mm-artist-card" data-artist="${escapeHtml(artist.name)}"><span class="mm-artist-avatar mm-artist-avatar-${index % 4}">${escapeHtml(artist.name.slice(0,1).toUpperCase())}</span><strong>${escapeHtml(artist.name)}</strong><small>${artist.count} morceau${artist.count > 1 ? "x" : ""}</small><span class="mm-artist-open">Voir le profil →</span></button>`).join("")}</div>` : `<div class="mm-empty"><h3>Les artistes apparaîtront ici.</h3><p>Publie les premiers morceaux pour créer automatiquement le répertoire des artistes.</p></div>`}
       </section>` : ""}
       <section class="mm-section mm-catalogue">
