@@ -1,31 +1,25 @@
-# Préparer la base Cloudflare D1
+# Cloudflare D1 — Mauritanian Music
 
-Cette migration prépare les tables de Mauritanian Music : artistes, albums, morceaux, playlists, favoris et abonnements aux artistes.
+This repository contains the first database migration at `migrations/0001_catalogue_and_community.sql`.
 
-## État actuel
+## What the schema prepares
 
-- Le catalogue public et les fichiers audio continuent d'utiliser R2.
-- Cette migration n'a pas encore été appliquée.
-- Aucun identifiant D1 ni binding `DB` n'est configuré dans `wrangler.jsonc`.
-- Les comptes utilisateurs et l'authentification ne sont pas encore disponibles.
-- Les colonnes `user_id` sont des emplacements pour une future identité authentifiée, pas une protection d'accès.
+- Artist profiles, biographies, location, language, and verification status.
+- Albums linked to artists.
+- Tracks linked to R2 objects, artists, and albums.
+- Public/private playlists and ordered playlist tracks.
+- User favorites and artist follows.
 
-## Quand la base sera créée
+## Important security boundary
 
-1. Dans le tableau de bord Cloudflare, ouvrir **Workers & Pages → D1 SQL Database**.
-2. Créer une base nommée `mauritanian-music-db`.
-3. Copier son identifiant D1.
-4. Ajouter un binding D1 nommé `DB` dans la configuration Worker, avec le nom de base et l'identifiant exacts.
-5. Depuis un environnement de développement avec Wrangler connecté au bon compte, exécuter :
+The schema is a data foundation, not an authentication system. Do not expose write endpoints for playlists, favorites, artist profiles, or verification until user identity is established and authorization is checked on the server. Artist verification must remain an administrator-controlled action.
 
-```bash
-npx wrangler d1 execute mauritanian-music-db --remote --file=migrations/0001_catalogue_and_community.sql
-```
+## Activation checklist
 
-6. Vérifier les tables avant d'activer des fonctionnalités qui écrivent dans D1.
+1. Create a Cloudflare D1 database for the Mauritanian Music Worker.
+2. Bind it in the Worker configuration using the binding name `DB` and the database ID supplied by Cloudflare.
+3. Apply this migration with Wrangler: `npx wrangler d1 migrations apply <DATABASE_NAME> --remote`.
+4. Add server routes that use prepared statements and validate every input.
+5. Add authentication and ownership checks before enabling user-specific writes.
 
-## Sécurité obligatoire avant les écritures
-
-Ne jamais accepter un `user_id` envoyé librement par le navigateur comme preuve d'identité. Il faudra d'abord mettre en place une authentification, vérifier la session côté Worker et dériver l'identité depuis cette session. Les actions de vérification d'artiste et les opérations d'administration devront être réservées à un rôle autorisé.
-
-Ne pas supprimer ni déplacer les fichiers R2 existants pendant cette préparation. La migration D1 est une étape de fondation et ne modifie pas le catalogue actuellement en service.
+The current application continues to use R2 as its audio source. This migration does not move or delete any audio files and does not change the existing upload/playback API.
