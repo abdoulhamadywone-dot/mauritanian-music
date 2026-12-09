@@ -3,6 +3,7 @@ import "./style.css";
 const state = {
   query: "",
   genre: "Tous",
+  language: "Toutes",
   page: "accueil",
   artistName: "",
   tracks: [],
@@ -34,7 +35,8 @@ function visibleTracks() {
   return state.tracks.filter(track => {
     const text = `${track.title} ${track.artist} ${track.genre}`.toLowerCase();
     return text.includes(state.query.toLowerCase()) &&
-      (state.genre === "Tous" || track.genre === state.genre);
+      (state.genre === "Tous" || track.genre === state.genre) &&
+      (state.language === "Toutes" || (track.language || "") === state.language);
   });
 }
 function coverMarkup(track, index, compact = false) {
@@ -63,6 +65,7 @@ function setPage(page) {
   state.page = page;
   state.query = "";
   state.genre = "Tous";
+  state.language = "Toutes";
   renderHome();
 }
 function renderNav() {
@@ -105,6 +108,7 @@ function renderHome() {
     intro = `Résultats pour « ${escapeHtml(state.query)} ».`;
   }
   const genres = ["Tous", ...new Set(all.map(t => t.genre).filter(Boolean))];
+  const languages = ["Toutes", ...new Set(all.map(t => t.language).filter(Boolean))];
   const artistNames = [...new Set(all.map(t => (t.artist || "Artiste mauritanien").trim()).filter(Boolean))].sort((a,b) => a.localeCompare(b));
   const artistGroups = artistNames.map(name => ({ name, count: all.filter(t => (t.artist || "Artiste mauritanien").trim() === name).length }));
   const featured = all.slice(0, 4);
@@ -135,13 +139,16 @@ function renderHome() {
       <section class="mm-section mm-catalogue">
         <div class="mm-section-head"><div><p class="mm-kicker">${state.page === "bibliotheque" ? "PERSONNEL" : "LE CATALOGUE"}</p><h2>${title}</h2><p class="mm-section-intro">${intro}</p></div></div>
         <div class="mm-filter-row">
-          <div class="mm-genre-chips">${genres.map(g => `<button class="${state.genre === g ? "selected" : ""}" data-genre="${escapeHtml(g)}">${escapeHtml(g)}</button>`).join("")}</div>
+          <div class="mm-filter-groups">
+            <div class="mm-genre-chips">${genres.map(g => `<button class="${state.genre === g ? "selected" : ""}" data-genre="${escapeHtml(g)}">${escapeHtml(g)}</button>`).join("")}</div>
+            <div class="mm-genre-chips mm-language-chips">${languages.map(language => `<button class="${state.language === language ? "selected" : ""}" data-language="${escapeHtml(language)}">${escapeHtml(language)}</button>`).join("")}</div>
+          </div>
           <span class="mm-result-count">${tracks.length} morceau${tracks.length > 1 ? "x" : ""}</span>
         </div>
         ${tracks.length ? `<div class="mm-track-list"><div class="mm-list-heading"><span>#</span><span>TITRE</span><span>GENRE</span><span>FAVORI</span></div>${tracks.map((track, index) => `<div class="mm-list-row">
           <button class="mm-list-play" data-play="${escapeHtml(trackId(track))}">▶</button>
           <div class="mm-list-name"><strong>${escapeHtml(track.title)}</strong><small>${escapeHtml(track.artist || "Artiste mauritanien")}</small></div>
-          <span class="mm-list-genre">${escapeHtml(track.genre || "Non classé")}</span>
+          <span class="mm-list-genre">${escapeHtml(track.genre || "Non classé")}${track.language ? ` · ${escapeHtml(track.language)}` : ""}</span>
           <button class="mm-favorite ${isFavorite(track) ? "active" : ""}" data-favorite="${escapeHtml(trackId(track))}">${isFavorite(track) ? "♥" : "♡"}</button>
         </div>`).join("")}</div>` : `<div class="mm-empty mm-empty-small"><p>${state.page === "bibliotheque" ? "Tes titres favoris apparaîtront ici." : "Aucun morceau ne correspond à cette recherche pour le moment."}</p>${state.page === "bibliotheque" ? '<button data-page="explorer">Explorer le catalogue</button>' : ""}</div>`}
       </section>
@@ -166,9 +173,11 @@ function bindHomeEvents() {
     state.page = "artiste";
     state.query = "";
     state.genre = "Tous";
+    state.language = "Toutes";
     renderHome();
   }));
   document.querySelectorAll("[data-genre]").forEach(button => button.addEventListener("click", () => { state.genre = button.dataset.genre; renderHome(); }));
+  document.querySelectorAll("[data-language]").forEach(button => button.addEventListener("click", () => { state.language = button.dataset.language; renderHome(); }));
   document.querySelectorAll("[data-play]").forEach(button => button.addEventListener("click", () => playTrack(button.dataset.play)));
   document.querySelectorAll("[data-favorite]").forEach(button => button.addEventListener("click", () => toggleFavorite(button.dataset.favorite)));
   document.querySelectorAll("[data-create-playlist]").forEach(button => button.addEventListener("click", createPlaylist));
@@ -238,7 +247,8 @@ async function renderAdmin() {
     <label>Clé secrète de téléversement<input id="upload-token" type="password" autocomplete="off" placeholder="Saisis ton UPLOAD_TOKEN" required /><small>Cette clé n'est pas enregistrée sur le site. Ne la partage avec personne.</small></label>
     <label>Titre du morceau<input id="track-title" type="text" maxlength="160" required /></label>
     <label>Nom de l'artiste<input id="track-artist" type="text" maxlength="120" required /></label>
-    <label>Genre musical<input id="track-genre" type="text" maxlength="60" placeholder="Pulaar, Soninké, Hassaniya, Afro..." /></label>
+    <label>Genre musical<input id="track-genre" type="text" maxlength="60" placeholder="Afro, traditionnel, rap..." /></label>
+    <label>Langue du morceau<input id="track-language" type="text" maxlength="40" placeholder="Pulaar, Hassaniya, Soninké, Wolof..." /></label>
     <label>Fichier audio<input id="track-file" type="file" accept="audio/*,.mp3,.m4a,.aac,.ogg,.wav,.flac,.webm" required /><small>MP3, M4A, AAC, OGG, WAV, FLAC ou WEBM. Maximum : 100 Mo.</small></label>
     <button class="primary-button upload-submit" type="submit">Envoyer le morceau ↗</button><p id="upload-status" class="upload-status" role="status"></p>
   </form><section class="admin-library"><div class="section-heading"><div><p class="eyebrow">STOCKAGE R2</p><h2>Morceaux publiés</h2></div></div><div id="admin-track-list" class="admin-track-list">Chargement…</div></section></main></div>`;
@@ -250,6 +260,7 @@ async function renderAdmin() {
     const title = document.querySelector("#track-title").value.trim();
     const artist = document.querySelector("#track-artist").value.trim();
     const genre = document.querySelector("#track-genre").value.trim();
+    const language = document.querySelector("#track-language").value.trim();
     const file = document.querySelector("#track-file").files[0];
     if (!file) return;
     if (file.size > 100 * 1024 * 1024 || !file.type.startsWith("audio/")) {
@@ -261,7 +272,7 @@ async function renderAdmin() {
     try {
       const response = await fetch("/api/upload", { method:"POST", headers:{
         "Authorization": `Bearer ${token}`, "Content-Type":file.type,
-        "X-Track-Title":title, "X-Track-Artist":artist, "X-Track-Genre":genre
+        "X-Track-Title":title, "X-Track-Artist":artist, "X-Track-Genre":genre, "X-Track-Language":language
       }, body:file });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || "L'envoi a échoué.");
