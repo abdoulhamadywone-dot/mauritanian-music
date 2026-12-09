@@ -77,7 +77,17 @@ def main():
         ("track-1", "artist-1", "album-1", "tracks/test.mp3", "First Track", 1),
     )
     db.commit()
-    print("PASS valid artist, membership, release, and track records")
+    db.execute(
+        "INSERT INTO user_sessions (id, user_id, token_hash, expires_at) VALUES (?, ?, ?, ?)",
+        ("session-1", "user-1", "hashed-session-token", "2099-01-01T00:00:00Z"),
+    )
+    db.execute(
+        "INSERT INTO artist_invites (id, artist_id, invited_by_user_id, email, role, token_hash, expires_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        ("invite-1", "artist-1", "user-1", "editor@example.test", "editor",
+         "hashed-invite-token", "2099-01-01T00:00:00Z"),
+    )
+    print("PASS valid artist, membership, release, track, session, and invitation records")
 
     expect_integrity_error(
         db,
@@ -102,7 +112,24 @@ def main():
         "VALUES (?, ?, ?, ?, ?, ?)",
         ("track-bad-2", "artist-1", "album-1", "tracks/bad2.mp3", "Bad", 2),
     )
-    print("PASS role, release-type, track-number, and explicit-content constraints")
+    expect_integrity_error(
+        db,
+        "INSERT INTO users (id, email, password_hash, display_name, status) VALUES (?, ?, ?, ?, ?)",
+        ("user-bad", "inactive@example.test", "hash", "Bad User", "deleted"),
+    )
+    expect_integrity_error(
+        db,
+        "INSERT INTO artist_invites (id, artist_id, invited_by_user_id, email, role, token_hash, expires_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        ("invite-bad", "artist-1", "user-1", "bad@example.test", "admin",
+         "hashed-bad-invite", "2099-01-01T00:00:00Z"),
+    )
+    expect_integrity_error(
+        db,
+        "INSERT INTO users (id, email, password_hash, display_name) VALUES (?, ?, ?, ?)",
+        ("user-duplicate", "ARTIST@example.test", "hash", "Duplicate Email"),
+    )
+    print("PASS role, account-status, invite-role, email uniqueness, release-type, track-number, and explicit-content constraints")
 
     db.execute(
         "INSERT INTO tracks (id, artist_id, album_id, r2_key, title, isrc) "
@@ -122,7 +149,22 @@ def main():
         "SELECT COUNT(*) FROM albums WHERE artist_id = ?", ("artist-1",)
     ).fetchone()[0]
     require(remaining == 0, "Artist deletion did not cascade to albums")
-    print("PASS foreign-key cascade behavior")
+    track_after_artist_delete = db.execute(
+        "SELECT artist_id, album_id, r2_key FROM tracks WHERE id = ?", ("track-1",)
+    ).fetchone()
+    require(track_after_artist_delete == (None, None, "tracks/test.mp3"),
+            "Deleting an artist should detach catalogue metadata but preserve the R2 object key")
+    require(
+        db.execute("SELECT COUNT(*) FROM user_sessions WHERE user_id = ?", ("user-1",)).fetchone()[0] == 1,
+        "Artist deletion unexpectedly removed the user's session",
+    )
+    db.execute("DELETE FROM users WHERE id = ?", ("user-1",))
+    require(
+        db.execute("SELECT COUNT(*) FROM user_sessions WHERE user_id = ?", ("user-1",)).fetchone()[0] == 0,
+        "User deletion did not cascade to sessions",
+    )
+    print("PASS artist deletion preserves audio references and detaches track metadata")
+    print("PASS user deletion cascades to sessions")
 
     db.close()
     print("All migration checks passed.")
