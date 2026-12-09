@@ -1,4 +1,4 @@
-const CACHE_NAME = "mauritanian-music-shell-v1";
+const CACHE_NAME = "mauritanian-music-shell-v2";
 const APP_SHELL = ["/", "/manifest.webmanifest", "/favicon.svg"];
 
 self.addEventListener("install", event => {
@@ -56,7 +56,7 @@ self.addEventListener("fetch", event => {
         }
         return response;
       });
-      return cached || fresh;
+      return cached || fresh.catch(() => Response.error());
     })
   );
 });
