@@ -122,6 +122,19 @@ function renderHome() {
   let tracks = visibleTracks();
   let title = "Toute la musique";
   let intro = "Explore les sons et les voix de Mauritanie.";
+  const artistNames = [...new Set(all.map(t => (t.artist || "Artiste mauritanien").trim()).filter(Boolean))].sort((a,b) => a.localeCompare(b));
+  if (!state.studioArtistName || !artistNames.includes(state.studioArtistName)) state.studioArtistName = artistNames[0] || "";
+  const studioTracks = all.filter(track => (track.artist || "Artiste mauritanien").trim() === state.studioArtistName);
+  const studioAlbums = [...new Set(studioTracks.map(track => (track.album || "").trim()).filter(Boolean))];
+  const studioLanguages = [...new Set(studioTracks.map(track => (track.language || "").trim()).filter(Boolean))];
+  const studioProfile = {
+    artistBio: studioTracks.find(track => track.artistBio)?.artistBio || "",
+    artistCity: studioTracks.find(track => track.artistCity)?.artistCity || "",
+    artistInstagram: studioTracks.find(track => track.artistInstagram)?.artistInstagram || "",
+    artistYoutube: studioTracks.find(track => track.artistYoutube)?.artistYoutube || ""
+  };
+  const studioProfileFields = [studioProfile.artistBio, studioProfile.artistCity, studioProfile.artistInstagram, studioProfile.artistYoutube].filter(Boolean).length;
+  const studioProfilePercent = Math.round(studioProfileFields / 4 * 100);
   if (state.page === "studio") {
     tracks = studioTracks;
     title = state.studioArtistName || "Studio Artiste";
@@ -156,20 +169,7 @@ function renderHome() {
   }
   const genres = ["Tous", ...new Set(all.map(t => t.genre).filter(Boolean))];
   const languages = ["Toutes", ...new Set(all.map(t => t.language).filter(Boolean))];
-  const artistNames = [...new Set(all.map(t => (t.artist || "Artiste mauritanien").trim()).filter(Boolean))].sort((a,b) => a.localeCompare(b));
   const artistGroups = artistNames.map(name => ({ name, count: all.filter(t => (t.artist || "Artiste mauritanien").trim() === name).length }));
-  if (!state.studioArtistName || !artistNames.includes(state.studioArtistName)) state.studioArtistName = artistNames[0] || "";
-  const studioTracks = all.filter(track => (track.artist || "Artiste mauritanien").trim() === state.studioArtistName);
-  const studioAlbums = [...new Set(studioTracks.map(track => (track.album || "").trim()).filter(Boolean))];
-  const studioLanguages = [...new Set(studioTracks.map(track => (track.language || "").trim()).filter(Boolean))];
-  const studioProfile = {
-    artistBio: studioTracks.find(track => track.artistBio)?.artistBio || "",
-    artistCity: studioTracks.find(track => track.artistCity)?.artistCity || "",
-    artistInstagram: studioTracks.find(track => track.artistInstagram)?.artistInstagram || "",
-    artistYoutube: studioTracks.find(track => track.artistYoutube)?.artistYoutube || ""
-  };
-  const studioProfileFields = [studioProfile.artistBio, studioProfile.artistCity, studioProfile.artistInstagram, studioProfile.artistYoutube].filter(Boolean).length;
-  const studioProfilePercent = Math.round(studioProfileFields / 4 * 100);
   const studioPanel = `<section class="mm-studio-panel">
     <div class="mm-studio-heading"><div><p class="mm-kicker">ESPACE CRÉATEUR · MAURITANIE</p><h1>Studio <em>Artiste.</em></h1><p>Un aperçu de ton catalogue et de ta présence sur Mauritanian Music.</p></div><span class="mm-studio-mark">♫</span></div>
     <div class="mm-studio-account-note"><span>◉</span><div><strong>Mode aperçu — consultation uniquement</strong><p>La connexion artiste et les outils de modification seront activés après la mise en place des comptes sécurisés.</p></div></div>
