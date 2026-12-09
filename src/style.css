@@ -381,3 +381,7 @@ body{background:#0b0d0c;color:#f6f3eb}
 .mm-artist-card strong{font-size:12px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mm-artist-card small{font-size:9px;color:#92958a}
 .mm-artist-open{margin-top:auto;color:#e6b86b;font-size:9px}
+
+.mm-filter-groups{display:grid;gap:8px;min-width:0}
+.mm-language-chips button{border-style:dashed}
+@media(max-width:650px){.mm-filter-groups{width:100%}.mm-language-chips{padding-top:2px}}
