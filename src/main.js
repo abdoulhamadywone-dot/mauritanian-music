@@ -19,18 +19,20 @@ function escapeHtml(value = "") {
 function trackCard(track, index) {
   const isUploaded = Boolean(track.url);
   const colors = ["sand", "orange", "green", "blue"];
+  const cover = `
+    <div class="cover cover-${isUploaded ? colors[index % colors.length] : track.color}">
+      <span class="cover-number">0${index + 1}</span>
+      <span class="cover-mark">♪</span>
+    </div>`;
   return `
     <article class="track-card">
-      <div class="cover cover-${isUploaded ? colors[index % colors.length] : track.color}">
-        <span class="cover-number">0${index + 1}</span>
-        <span class="cover-mark">♪</span>
-      </div>
+      ${isUploaded ? `<a class="cover-link" href="${escapeHtml(track.url)}" target="_blank" rel="noopener" aria-label="Écouter ${escapeHtml(track.title)}">${cover}</a>` : cover}
       <div class="track-info">
         <span class="tag">${escapeHtml(track.tag || (isUploaded ? "Disponible" : "Exemple"))}</span>
         <h3>${escapeHtml(track.title)}</h3>
         <p>${escapeHtml(track.artist)}</p>
         <span class="genre-label">${escapeHtml(track.genre || "Non classé")}</span>
-        ${isUploaded ? `<audio class="track-player" controls preload="none" src="${escapeHtml(track.url)}">Ton navigateur ne prend pas en charge la lecture audio.</audio>` : ""}
+        ${isUploaded ? `<audio class="track-player" controls preload="none" src="${escapeHtml(track.url)}">Ton navigateur ne prend pas en charge la lecture audio.</audio><a class="track-open-link" href="${escapeHtml(track.url)}" target="_blank" rel="noopener">Ouvrir le morceau ↗</a>` : ""}
       </div>
     </article>
   `;

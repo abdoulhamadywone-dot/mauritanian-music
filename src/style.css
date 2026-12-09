@@ -93,3 +93,11 @@ footer{border-top:1px solid #ffffff16;min-height:85px;display:flex;align-items:c
 .admin-track span{font-size:11px;color:#999b90}
 .admin-track a{font-size:11px;color:#d5aa6b;white-space:nowrap}
 @media(max-width:560px){.admin-main{margin:45px auto 65px}.upload-form{padding:17px}.admin-track{align-items:flex-start}}
+
+
+/* Liens d'écoute dans le catalogue */
+.cover-link{display:block;position:relative}
+.cover-link .cover{transition:filter .2s ease}
+.cover-link:hover .cover{filter:brightness(1.18)}
+.track-open-link{display:inline-block;margin-top:10px;color:#d5aa6b;font-size:10px}
+.track-card:has(.cover-link){cursor:pointer}
