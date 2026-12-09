@@ -162,7 +162,12 @@ function renderHome() {
   const studioTracks = all.filter(track => (track.artist || "Artiste mauritanien").trim() === state.studioArtistName);
   const studioAlbums = [...new Set(studioTracks.map(track => (track.album || "").trim()).filter(Boolean))];
   const studioLanguages = [...new Set(studioTracks.map(track => (track.language || "").trim()).filter(Boolean))];
-  const studioProfile = studioTracks.find(track => track.artistBio || track.artistCity || track.artistInstagram || track.artistYoutube) || {};
+  const studioProfile = {
+    artistBio: studioTracks.find(track => track.artistBio)?.artistBio || "",
+    artistCity: studioTracks.find(track => track.artistCity)?.artistCity || "",
+    artistInstagram: studioTracks.find(track => track.artistInstagram)?.artistInstagram || "",
+    artistYoutube: studioTracks.find(track => track.artistYoutube)?.artistYoutube || ""
+  };
   const studioProfileFields = [studioProfile.artistBio, studioProfile.artistCity, studioProfile.artistInstagram, studioProfile.artistYoutube].filter(Boolean).length;
   const studioProfilePercent = Math.round(studioProfileFields / 4 * 100);
   const studioPanel = `<section class="mm-studio-panel">
