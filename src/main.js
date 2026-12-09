@@ -93,6 +93,23 @@ function renderNav() {
     </div>
   </aside>`;
 }
+function safeSocialUrl(value = "") {
+  try { const url = new URL(String(value).trim()); return ["https:", "http:"].includes(url.protocol) ? url.href : ""; }
+  catch { return ""; }
+}
+function renderArtistProfile() {
+  const tracks = state.tracks.filter(track => (track.artist || "Artiste mauritanien").trim() === state.artistName);
+  const profile = tracks.find(track => track.artistBio || track.artistCity || track.artistInstagram || track.artistYoutube) || {};
+  const genres = [...new Set(tracks.map(track => track.genre).filter(Boolean))].slice(0, 4);
+  const languages = [...new Set(tracks.map(track => track.language).filter(Boolean))].slice(0, 4);
+  const instagram = safeSocialUrl(profile.artistInstagram);
+  const youtube = safeSocialUrl(profile.artistYoutube);
+  return '<section class="mm-artist-profile"><div class="mm-artist-profile-avatar">' + escapeHtml(state.artistName.slice(0,1).toUpperCase()) + '</div><div class="mm-artist-profile-copy"><p class="mm-kicker">PROFIL ARTISTE · MAURITANIE</p><h1>' + escapeHtml(state.artistName) + '</h1><p class="mm-artist-location">' + (profile.artistCity ? "⌖ " + escapeHtml(profile.artistCity) : "Scène musicale mauritanienne") + " · " + tracks.length + ' morceau(x)</p>' +
+    (profile.artistBio ? '<p class="mm-artist-bio">' + escapeHtml(profile.artistBio) + '</p>' : '<p class="mm-artist-bio mm-profile-pending">Biographie à compléter depuis l’espace de publication.</p>') +
+    '<div class="mm-artist-tags">' + genres.concat(languages).map(item => '<span>' + escapeHtml(item) + '</span>').join("") + '</div><div class="mm-artist-links">' +
+    (instagram ? '<a href="' + escapeHtml(instagram) + '" target="_blank" rel="noopener noreferrer">Instagram ↗</a>' : "") +
+    (youtube ? '<a href="' + escapeHtml(youtube) + '" target="_blank" rel="noopener noreferrer">YouTube ↗</a>' : "") + '</div></div></section>';
+}
 function renderHome() {
   const all = state.tracks;
   let tracks = visibleTracks();
@@ -156,6 +173,7 @@ function renderHome() {
         <div class="mm-section-head"><div><p class="mm-kicker">LA SCÈNE LOCALE</p><h2>Les artistes</h2><p class="mm-section-intro">Découvre les artistes représentés par les morceaux déjà publiés sur la plateforme.</p></div><button class="mm-follow-artist" data-page="artistes-suivis">♫ Mes artistes suivis (${state.followedArtists.length})</button></div>
         ${artistGroups.length ? `<div class="mm-artists-grid">${artistGroups.map((artist, index) => `<button class="mm-artist-card" data-artist="${escapeHtml(artist.name)}"><span class="mm-artist-avatar mm-artist-avatar-${index % 4}">${escapeHtml(artist.name.slice(0,1).toUpperCase())}</span><strong>${escapeHtml(artist.name)}</strong><small>${artist.count} morceau${artist.count > 1 ? "x" : ""}</small><span class="mm-artist-open">Voir le profil →</span></button>`).join("")}</div>` : `<div class="mm-empty"><h3>Les artistes apparaîtront ici.</h3><p>Publie les premiers morceaux pour créer automatiquement le répertoire des artistes.</p></div>`}
       </section>` : ""}
+      ${state.page === "artiste" ? renderArtistProfile() : ""}
       <section class="mm-section mm-catalogue">
         <div class="mm-section-head"><div><p class="mm-kicker">${state.page === "bibliotheque" ? "PERSONNEL" : "LE CATALOGUE"}</p><h2>${title}</h2><p class="mm-section-intro">${intro}</p></div>${state.page === "playlist" ? `<div class="mm-playlist-actions"><button data-rename-playlist>Renommer</button><button data-delete-playlist>Supprimer</button></div>` : state.page === "artiste" ? `<button class="mm-follow-artist ${state.followedArtists.includes(state.artistName) ? "following" : ""}" data-follow-artist>${state.followedArtists.includes(state.artistName) ? "✓ Suivi" : "+ Suivre l’artiste"}</button>` : ""}</div>
         <div class="mm-filter-row">
@@ -354,6 +372,13 @@ async function renderAdmin() {
     <label>Nom de l'artiste<input id="track-artist" type="text" maxlength="120" required /></label>
     <label>Genre musical<input id="track-genre" type="text" maxlength="60" placeholder="Afro, traditionnel, rap..." /></label>
     <label>Langue du morceau<input id="track-language" type="text" maxlength="40" placeholder="Pulaar, Hassaniya, Soninké, Wolof..." /></label>
+    <details class="artist-profile-fields"><summary>Informations du profil artiste (facultatif)</summary>
+      <label>Ville de l’artiste<input id="artist-city" type="text" maxlength="80" placeholder="Nouakchott, Nouadhibou, Kaédi..." /></label>
+      <label>Biographie courte<textarea id="artist-bio" maxlength="500" rows="3" placeholder="Présente l’artiste en quelques phrases."></textarea></label>
+      <label>Lien Instagram<input id="artist-instagram" type="url" maxlength="300" placeholder="https://instagram.com/..." /></label>
+      <label>Lien YouTube<input id="artist-youtube" type="url" maxlength="300" placeholder="https://youtube.com/..." /></label>
+      <small>Ces informations publiques seront affichées sur le profil de l’artiste associé au morceau.</small>
+    </details>
     <label>Fichier audio<input id="track-file" type="file" accept="audio/*,.mp3,.m4a,.aac,.ogg,.wav,.flac,.webm" required /><small>MP3, M4A, AAC, OGG, WAV, FLAC ou WEBM. Maximum : 100 Mo.</small></label>
     <button class="primary-button upload-submit" type="submit">Envoyer le morceau ↗</button><p id="upload-status" class="upload-status" role="status"></p>
   </form><section class="admin-library"><div class="section-heading"><div><p class="eyebrow">STOCKAGE R2</p><h2>Morceaux publiés</h2></div></div><div id="admin-track-list" class="admin-track-list">Chargement…</div></section></main></div>`;
@@ -366,6 +391,10 @@ async function renderAdmin() {
     const artist = document.querySelector("#track-artist").value.trim();
     const genre = document.querySelector("#track-genre").value.trim();
     const language = document.querySelector("#track-language").value.trim();
+    const artistCity = document.querySelector("#artist-city").value.trim();
+    const artistBio = document.querySelector("#artist-bio").value.trim();
+    const artistInstagram = document.querySelector("#artist-instagram").value.trim();
+    const artistYoutube = document.querySelector("#artist-youtube").value.trim();
     const file = document.querySelector("#track-file").files[0];
     if (!file) return;
     if (file.size > 100 * 1024 * 1024 || !file.type.startsWith("audio/")) {
@@ -377,7 +406,8 @@ async function renderAdmin() {
     try {
       const response = await fetch("/api/upload", { method:"POST", headers:{
         "Authorization": `Bearer ${token}`, "Content-Type":file.type,
-        "X-Track-Title":title, "X-Track-Artist":artist, "X-Track-Genre":genre, "X-Track-Language":language
+        "X-Track-Title":title, "X-Track-Artist":artist, "X-Track-Genre":genre, "X-Track-Language":language,
+        "X-Artist-City":artistCity, "X-Artist-Bio":artistBio, "X-Artist-Instagram":artistInstagram, "X-Artist-YouTube":artistYoutube
       }, body:file });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || "L'envoi a échoué.");
