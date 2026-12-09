@@ -87,7 +87,23 @@ def main():
         ("invite-1", "artist-1", "user-1", "editor@example.test", "editor",
          "hashed-invite-token", "2099-01-01T00:00:00Z"),
     )
-    print("PASS valid artist, membership, release, track, session, and invitation records")
+    db.execute(
+        "INSERT INTO playlists (id, owner_user_id, title) VALUES (?, ?, ?)",
+        ("playlist-1", "user-1", "Mauritanian favorites"),
+    )
+    db.execute(
+        "INSERT INTO playlist_tracks (playlist_id, track_id, position) VALUES (?, ?, ?)",
+        ("playlist-1", "track-1", 1),
+    )
+    db.execute(
+        "INSERT INTO user_favorites (user_id, track_id) VALUES (?, ?)",
+        ("user-1", "track-1"),
+    )
+    db.execute(
+        "INSERT INTO artist_follows (user_id, artist_id) VALUES (?, ?)",
+        ("user-1", "artist-1"),
+    )
+    print("PASS valid artist, membership, release, track, session, invitation, playlist, favorite, and follow records")
 
     expect_integrity_error(
         db,
@@ -145,7 +161,43 @@ def main():
         "INSERT INTO artist_memberships (artist_id, user_id, role) VALUES (?, ?, ?)",
         ("missing-artist", "user-1", "editor"),
     )
-    print("PASS role, account-status, invite-role, email uniqueness, release-type/status, track-number, explicit-content, verification flag, and foreign-key constraints")
+    expect_integrity_error(
+        db,
+        "INSERT INTO artist_memberships (artist_id, user_id, role) VALUES (?, ?, ?)",
+        ("artist-1", "user-1", "editor"),
+    )
+    expect_integrity_error(
+        db,
+        "INSERT INTO user_sessions (id, user_id, token_hash, expires_at) VALUES (?, ?, ?, ?)",
+        ("session-duplicate", "user-1", "hashed-session-token", "2099-01-01T00:00:00Z"),
+    )
+    expect_integrity_error(
+        db,
+        "INSERT INTO artist_invites (id, artist_id, invited_by_user_id, email, role, token_hash, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        ("invite-duplicate-token", "artist-1", "user-1", "another@example.test", "editor",
+         "hashed-invite-token", "2099-01-01T00:00:00Z"),
+    )
+    expect_integrity_error(
+        db,
+        "INSERT INTO playlists (id, owner_user_id, title, is_public) VALUES (?, ?, ?, ?)",
+        ("playlist-bad", "user-1", "Bad visibility", 2),
+    )
+    expect_integrity_error(
+        db,
+        "INSERT INTO playlist_tracks (playlist_id, track_id, position) VALUES (?, ?, ?)",
+        ("playlist-1", "track-1", 2),
+    )
+    expect_integrity_error(
+        db,
+        "INSERT INTO user_favorites (user_id, track_id) VALUES (?, ?)",
+        ("user-1", "track-1"),
+    )
+    expect_integrity_error(
+        db,
+        "INSERT INTO artist_follows (user_id, artist_id) VALUES (?, ?)",
+        ("user-1", "artist-1"),
+    )
+    print("PASS role, account-status, invite-role, email uniqueness, release-type/status, track-number, explicit-content, verification flag, foreign-key, token uniqueness, playlist visibility, and relation uniqueness constraints")
 
     db.execute(
         "INSERT INTO tracks (id, artist_id, album_id, r2_key, title, isrc) "
