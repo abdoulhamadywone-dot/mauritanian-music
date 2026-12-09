@@ -22,4 +22,8 @@ The schema is a data foundation, not an authentication system. Do not expose wri
 4. Add server routes that use prepared statements and validate every input.
 5. Add authentication and ownership checks before enabling user-specific writes.
 
+Apply migrations in numerical order: `0001_catalogue_and_community.sql`, `0002_identity_and_artist_ownership.sql`, then `0003_artist_studio_and_releases.sql`.
+
+See `docs/ARTIST-STUDIO.md` for the future artist workspace and release workflow. See `docs/ACCOUNT-SECURITY.md` for the required account, session, verification, password-reset, and artist-ownership security design. Migration 0002 only creates the schema; it does not activate authentication.
+
 The current application continues to use R2 as its audio source. This migration does not move or delete any audio files and does not change the existing upload/playback API.

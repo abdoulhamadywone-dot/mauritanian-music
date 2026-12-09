@@ -1,275 +1,506 @@
 import "./style.css";
 
-const demoTracks = [
-  { title: "Son du désert", artist: "Artiste mauritanien", genre: "Traditionnel", tag: "Exemple", color: "sand", duration: "—" },
-  { title: "Nouakchott la nuit", artist: "Nouvelle scène", genre: "Afro", tag: "Exemple", color: "orange", duration: "—" },
-  { title: "Voix du Sahel", artist: "Collection Mauritanie", genre: "Pulaar", tag: "Exemple", color: "green", duration: "—" },
-  { title: "Rythmes du fleuve", artist: "Artiste indépendant", genre: "Soninké", tag: "Exemple", color: "blue", duration: "—" }
-];
+const state = {
+  query: "",
+  genre: "Tous",
+  language: "Toutes",
+  page: "accueil",
+  artistName: "",
+  albumName: "",
+  studioArtistName: "",
+  selectedPlaylistId: "",
+  tracks: [],
+  currentTrack: null,
+  queue: [],
+  favorites: readStore("mm_favorites", []),
+  playlists: readStore("mm_playlists", []),
+  recentlyPlayed: readStore("mm_recently_played", []),
+  followedArtists: readStore("mm_followed_artists", [])
+};
 
-const state = { query: "", genre: "Tous", uploadedTracks: [] };
 const app = document.querySelector("#app");
+const audio = new Audio();
+audio.preload = "none";
+let isPlaying = false;
 
+function readStore(key, fallback) {
+  try { return JSON.parse(localStorage.getItem(key) || "null") ?? fallback; }
+  catch { return fallback; }
+}
+function saveStore(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch {}
+}
 function escapeHtml(value = "") {
-  return String(value).replace(/[&<>"']/g, (char) => ({
+  return String(value).replace(/[&<>"']/g, char => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   })[char]);
 }
-
-function trackCard(track, index) {
-  const isUploaded = Boolean(track.url);
-  const colors = ["sand", "orange", "green", "blue"];
-  const cover = `
-    <div class="cover cover-${isUploaded ? colors[index % colors.length] : track.color}">
-      <span class="cover-number">0${index + 1}</span>
-      <span class="cover-mark">♪</span>
-    </div>`;
-  return `
-    <article class="track-card">
-      ${isUploaded ? `<button class="cover-play-button" type="button" data-play-track="${index}" aria-label="Lire ${escapeHtml(track.title)}">${cover}<span class="cover-play-hint">▶ Écouter</span></button>` : cover}
-      <div class="track-info">
-        <span class="tag">${escapeHtml(track.tag || (isUploaded ? "Disponible" : "Exemple"))}</span>
-        <h3>${escapeHtml(track.title)}</h3>
-        <p>${escapeHtml(track.artist)}</p>
-        <span class="genre-label">${escapeHtml(track.genre || "Non classé")}</span>
-        ${isUploaded ? `<audio class="track-player" controls controlsList="nodownload" preload="none" src="${escapeHtml(track.url)}">Ton navigateur ne prend pas en charge la lecture audio.</audio>` : ""}
-      </div>
-    </article>
-  `;
+function trackId(track) { return track.key || track.id || track.title; }
+function isFavorite(track) { return state.favorites.includes(trackId(track)); }
+function visibleTracks() {
+  return state.tracks.filter(track => {
+    const text = `${track.title} ${track.artist} ${track.genre} ${track.language || ""}`.toLowerCase();
+    return text.includes(state.query.toLowerCase()) &&
+      (state.genre === "Tous" || track.genre === state.genre) &&
+      (state.language === "Toutes" || (track.language || "") === state.language);
+  });
 }
+function coverMarkup(track, index, compact = false) {
+  const colors = ["sand", "orange", "green", "blue"];
+  return `<div class="mm-cover mm-cover-${colors[index % colors.length]}">
+    <span class="mm-cover-symbol">♪</span>
+    <span class="mm-cover-index">${String(index + 1).padStart(2, "0")}</span>
+  </div>`;
+}
+function trackCard(track, index) {
+  const id = escapeHtml(trackId(track));
+  return `<article class="mm-track-card">
+    <button class="mm-artwork-button" data-play="${id}" aria-label="Lire ${escapeHtml(track.title)}">
+      ${coverMarkup(track, index)}
+      <span class="mm-play-overlay">▶</span>
+    </button>
+    <div class="mm-track-details">
+      <button class="mm-track-title" data-play="${id}">${escapeHtml(track.title)}</button>
+      <p>${escapeHtml(track.artist || "Artiste mauritanien")}</p>
+      <div class="mm-track-meta"><span>${escapeHtml(track.genre || "Non classé")}${track.language ? ` · ${escapeHtml(track.language)}` : ""}</span>
+      <button class="mm-favorite ${isFavorite(track) ? "active" : ""}" data-favorite="${id}" aria-label="Ajouter aux favoris">${isFavorite(track) ? "♥" : "♡"}</button></div>
+    </div>
+  </article>`;
+}
+function setPage(page) {
+  state.page = page;
+  state.query = "";
+  state.genre = "Tous";
+  state.language = "Toutes";
+  renderHome();
+}
+function renderNav() {
+  return `<aside class="mm-sidebar">
+    <a class="mm-logo" href="#" data-page="accueil"><span class="mm-logo-mark">M</span><span>MAURITANIAN<br><b>MUSIC</b></span></a>
+    <nav class="mm-primary-nav" aria-label="Navigation principale">
+      <button class="${state.page === "accueil" ? "active" : ""}" data-page="accueil"><span>⌂</span> Accueil</button>
+      <button class="${state.page === "explorer" ? "active" : ""}" data-page="explorer"><span>⌕</span> Explorer</button>
+      <button class="${state.page === "bibliotheque" ? "active" : ""}" data-page="bibliotheque"><span>▤</span> Ma bibliothèque</button>
+      <button class="${state.page === "artistes" || state.page === "artiste" ? "active" : ""}" data-page="artistes"><span>♫</span> Artistes</button>
+    </nav>
+    <div class="mm-sidebar-rule"></div>
+    <div class="mm-sidebar-label">VOTRE MUSIQUE</div>
+    <button class="mm-side-action" data-create-playlist><span>＋</span> Créer une playlist</button>
+    <button class="mm-side-action" data-page="bibliotheque"><span>♥</span> Titres favoris</button>
+    <button class="mm-side-action" data-page="artistes-suivis"><span>♫</span> Artistes suivis (${state.followedArtists.length})</button>
+    ${state.playlists.map(playlist => `<button class="mm-side-action mm-playlist-link" data-playlist="${escapeHtml(playlist.id)}"><span>▤</span> ${escapeHtml(playlist.name)}</button>`).join("")}
+    <div class="mm-sidebar-bottom">
+      <button class="mm-studio-link" data-page="studio">Studio Artiste ↗</button>
+      <small>La musique de Mauritanie, partout.</small>
+    </div>
+  </aside>`;
+}
+function safeSocialUrl(value = "") {
+  try { const url = new URL(String(value).trim()); return url.protocol === "https:" ? url.href : ""; }
+  catch { return ""; }
+}
+function renderArtistProfile() {
+  const tracks = state.tracks.filter(track => (track.artist || "Artiste mauritanien").trim() === state.artistName);
+  const profile = tracks.find(track => track.artistBio || track.artistCity || track.artistInstagram || track.artistYoutube) || {};
+  const genres = [...new Set(tracks.map(track => track.genre).filter(Boolean))].slice(0, 4);
+  const languages = [...new Set(tracks.map(track => track.language).filter(Boolean))].slice(0, 4);
+  const instagram = safeSocialUrl(profile.artistInstagram);
+  const youtube = safeSocialUrl(profile.artistYoutube);
+  const albums = [...new Set(tracks.map(track => (track.album || "").trim()).filter(Boolean))];
+  const albumSection = albums.length ? '<section class="mm-artist-albums"><h3>Albums & EP</h3><div class="mm-album-grid">' + albums.map(name => {
+    const albumTracks = tracks.filter(track => (track.album || "").trim() === name);
+    return '<button type="button" class="mm-album-card" data-album="' + escapeHtml(name) + '"><span class="mm-album-cover">♫</span><div><strong>' + escapeHtml(name) + '</strong><small>' + albumTracks.length + ' morceau(x)</small></div><span class="mm-album-open">Ouvrir →</span></button>';
+  }).join("") + '</div></section>' : "";
+  return '<section class="mm-artist-profile"><div class="mm-artist-profile-avatar">' + escapeHtml(state.artistName.slice(0,1).toUpperCase()) + '</div><div class="mm-artist-profile-copy"><p class="mm-kicker">PROFIL ARTISTE · MAURITANIE</p><h1>' + escapeHtml(state.artistName) + '</h1><p class="mm-artist-location">' + (profile.artistCity ? "⌖ " + escapeHtml(profile.artistCity) : "Scène musicale mauritanienne") + " · " + tracks.length + ' morceau(x)</p>' +
+    (profile.artistBio ? '<p class="mm-artist-bio">' + escapeHtml(profile.artistBio) + '</p>' : '<p class="mm-artist-bio mm-profile-pending">Biographie à compléter depuis l’espace de publication.</p>') +
+    '<div class="mm-artist-tags">' + genres.concat(languages).map(item => '<span>' + escapeHtml(item) + '</span>').join("") + '</div><div class="mm-artist-links">' +
+    (instagram ? '<a href="' + escapeHtml(instagram) + '" target="_blank" rel="noopener noreferrer">Instagram ↗</a>' : "") +
+    (youtube ? '<a href="' + escapeHtml(youtube) + '" target="_blank" rel="noopener noreferrer">YouTube ↗</a>' : "") + '</div></div></section>' + albumSection;
+}
+function renderHome() {
+  const all = state.tracks;
+  let tracks = visibleTracks();
+  let title = "Toute la musique";
+  let intro = "Explore les sons et les voix de Mauritanie.";
+  const artistNames = [...new Set(all.map(t => (t.artist || "Artiste mauritanien").trim()).filter(Boolean))].sort((a,b) => a.localeCompare(b));
+  if (!state.studioArtistName || !artistNames.includes(state.studioArtistName)) state.studioArtistName = artistNames[0] || "";
+  const studioTracks = all.filter(track => (track.artist || "Artiste mauritanien").trim() === state.studioArtistName);
+  const studioAlbums = [...new Set(studioTracks.map(track => (track.album || "").trim()).filter(Boolean))];
+  const studioLanguages = [...new Set(studioTracks.map(track => (track.language || "").trim()).filter(Boolean))];
+  const studioProfile = {
+    artistBio: studioTracks.find(track => track.artistBio)?.artistBio || "",
+    artistCity: studioTracks.find(track => track.artistCity)?.artistCity || "",
+    artistInstagram: studioTracks.find(track => track.artistInstagram)?.artistInstagram || "",
+    artistYoutube: studioTracks.find(track => track.artistYoutube)?.artistYoutube || ""
+  };
+  const studioProfileFields = [studioProfile.artistBio, studioProfile.artistCity, studioProfile.artistInstagram, studioProfile.artistYoutube].filter(Boolean).length;
+  const studioProfilePercent = Math.round(studioProfileFields / 4 * 100);
+  if (state.page === "studio") {
+    tracks = studioTracks;
+    title = state.studioArtistName || "Studio Artiste";
+    intro = "Les morceaux déjà publiés dans le catalogue de cet artiste.";
+  } else if (state.page === "playlist") {
+    const playlist = state.playlists.find(item => item.id === state.selectedPlaylistId);
+    tracks = playlist ? tracks.filter(track => (playlist.trackIds || []).includes(trackId(track))) : [];
+    title = playlist?.name || "Ma playlist";
+    intro = `${tracks.length} morceau${tracks.length > 1 ? "x" : ""} dans cette playlist, enregistrée sur cet appareil.`;
+  } else if (state.page === "artiste") {
+    tracks = tracks.filter(track => (track.artist || "Artiste mauritanien") === state.artistName);
+    title = state.artistName;
+    intro = "Morceaux disponibles dans le catalogue de cet artiste.";
+  } else if (state.page === "album") {
+    tracks = tracks.filter(track => (track.artist || "Artiste mauritanien").trim() === state.artistName && (track.album || "").trim() === state.albumName);
+    title = state.albumName;
+    intro = `Sortie de ${state.artistName} · ${tracks.length} morceau${tracks.length > 1 ? "x" : ""}.`;
+  } else if (state.page === "artistes-suivis") {
+    tracks = tracks.filter(track => state.followedArtists.includes((track.artist || "Artiste mauritanien").trim()));
+    title = "Mes artistes suivis";
+    intro = "Retrouve ici les morceaux des artistes que tu suis sur cet appareil.";
+  } else if (state.page === "bibliotheque") {
+    tracks = tracks.filter(isFavorite);
+    title = "Ma bibliothèque";
+    intro = "Tes titres favoris, enregistrés sur cet appareil.";
+  } else if (state.page === "explorer") {
+    title = "Explorer";
+    intro = "Recherche et découvre les morceaux disponibles.";
+  } else if (state.query) {
+    title = "Résultats de recherche";
+    intro = `Résultats pour « ${escapeHtml(state.query)} ».`;
+  }
+  const genres = ["Tous", ...new Set(all.map(t => t.genre).filter(Boolean))];
+  const languages = ["Toutes", ...new Set(all.map(t => t.language).filter(Boolean))];
+  const artistGroups = artistNames.map(name => ({ name, count: all.filter(t => (t.artist || "Artiste mauritanien").trim() === name).length }));
+  const studioPanel = `<section class="mm-studio-panel">
+    <div class="mm-studio-heading"><div><p class="mm-kicker">ESPACE CRÉATEUR · MAURITANIE</p><h1>Studio <em>Artiste.</em></h1><p>Un aperçu de ton catalogue et de ta présence sur Mauritanian Music.</p></div><span class="mm-studio-mark">♫</span></div>
+    <div class="mm-studio-account-note"><span>◉</span><div><strong>Mode aperçu — consultation uniquement</strong><p>La connexion artiste et les outils de modification seront activés après la mise en place des comptes sécurisés.</p></div></div>
+    <label class="mm-studio-select-label">Artiste du catalogue<select id="mm-studio-artist" ${artistNames.length ? "" : "disabled"}>${artistNames.map(name => `<option value="${escapeHtml(name)}" ${name === state.studioArtistName ? "selected" : ""}>${escapeHtml(name)}</option>`).join("")}</select></label>
+    ${state.studioArtistName ? `<div class="mm-studio-stats">
+      <article><span>Morceaux publiés</span><strong>${studioTracks.length}</strong></article>
+      <article><span>Albums / EP</span><strong>${studioAlbums.length}</strong></article>
+      <article><span>Langues représentées</span><strong>${studioLanguages.length}</strong></article>
+    </div>
+    <div class="mm-studio-columns">
+      <section class="mm-studio-card"><div class="mm-studio-card-head"><h3>Profil artiste</h3><strong>${studioProfilePercent}%</strong></div><div class="mm-studio-progress"><span style="width:${studioProfilePercent}%"></span></div><p>${studioProfileFields}/4 informations de profil renseignées.</p><ul>
+        <li class="${studioProfile.artistBio ? "done" : ""}">Biographie ${studioProfile.artistBio ? "✓" : "· à compléter"}</li>
+        <li class="${studioProfile.artistCity ? "done" : ""}">Ville ${studioProfile.artistCity ? "✓" : "· à compléter"}</li>
+        <li class="${studioProfile.artistInstagram ? "done" : ""}">Instagram ${studioProfile.artistInstagram ? "✓" : "· à compléter"}</li>
+        <li class="${studioProfile.artistYoutube ? "done" : ""}">YouTube ${studioProfile.artistYoutube ? "✓" : "· à compléter"}</li>
+      </ul><button data-open-studio-profile ${studioProfileFields ? "" : "disabled"}>Voir le profil public ↗</button></section>
+      <section class="mm-studio-card"><div class="mm-studio-card-head"><h3>Mes sorties</h3><span>${studioAlbums.length} album(s)</span></div>${studioAlbums.length ? `<ul class="mm-studio-release-list">${studioAlbums.map(album => `<li><span class="mm-studio-release-icon">♫</span><span><strong>${escapeHtml(album)}</strong><small>${studioTracks.filter(track => (track.album || "").trim() === album).length} morceau(x) · Disponible</small></span></li>`).join("")}</ul>` : '<p>Aucun album ou EP identifié dans les publications existantes.</p>'}<p class="mm-studio-muted">Les brouillons et programmations seront disponibles après activation des comptes artistes.</p></section>
+    </div>` : '<div class="mm-empty"><h3>Aucun artiste publié pour le moment.</h3><p>Les profils apparaîtront ici après la publication des premiers morceaux.</p></div>'}
+  </section>`;
+  const featured = all.slice(0, 4);
+  const recentTracks = state.recentlyPlayed.map(id => all.find(track => String(trackId(track)) === String(id))).filter(Boolean).slice(0, 4);
+  app.innerHTML = `<div class="mm-app">
+    ${renderNav()}
+    <main class="mm-main">
+      <header class="mm-topbar">
+        <div class="mm-history"><button aria-label="Retour" onclick="history.back()">‹</button><button aria-label="Avancer" onclick="history.forward()">›</button></div>
+        <label class="mm-search"><span>⌕</span><input id="mm-search-input" type="search" placeholder="Que veux-tu écouter ?" value="${escapeHtml(state.query)}"></label>
+        <button class="mm-admin-pill" data-page="studio">Studio Artiste ↗</button>
+      </header>
+      ${state.page === "studio" ? studioPanel : ""}
+      ${state.page === "accueil" && !state.query ? `<section class="mm-welcome">
+        <div><p class="mm-kicker">BIENVENUE SUR MAURITANIAN MUSIC</p>
+          <h1>La bande-son<br>de <em>notre pays.</em></h1>
+          <p>Les artistes, les langues et les rythmes de Mauritanie réunis au même endroit.</p>
+          <button class="mm-gold-button" data-page="explorer">Découvrir la musique <span>→</span></button>
+        </div>
+        <div class="mm-welcome-art"><div class="mm-welcome-sun"></div><div class="mm-welcome-dune"></div><span>♪</span><small>MAURITANIE · AFRIQUE</small></div>
+      </section>` : ""}
+      ${state.page === "accueil" && !state.query ? `<section class="mm-section mm-featured-section">
+        <div class="mm-section-head"><div><p class="mm-kicker">À ÉCOUTER</p><h2>Dans la sélection</h2></div><button data-page="explorer" class="mm-text-link">Tout explorer →</button></div>
+        ${featured.length ? `<div class="mm-featured-grid">${featured.map(trackCard).join("")}</div>` : `<div class="mm-empty"><span>♫</span><h3>La scène mauritanienne arrive ici.</h3><p>Les morceaux publiés apparaîtront automatiquement dans cette sélection.</p><a href="#admin">Ajouter un premier morceau ↗</a></div>`}
+      </section>` : ""}
+      ${state.page === "accueil" && recentTracks.length ? `<section class="mm-section mm-recent-section">
+        <div class="mm-section-head"><div><p class="mm-kicker">REPRENDRE L'ÉCOUTE</p><h2>Écoutés récemment</h2></div></div>
+        <div class="mm-featured-grid">${recentTracks.map(trackCard).join("")}</div>
+      </section>` : ""}
+      ${state.page === "artistes" ? `<section class="mm-section mm-artists-section">
+        <div class="mm-section-head"><div><p class="mm-kicker">LA SCÈNE LOCALE</p><h2>Les artistes</h2><p class="mm-section-intro">Découvre les artistes représentés par les morceaux déjà publiés sur la plateforme.</p></div><button class="mm-follow-artist" data-page="artistes-suivis">♫ Mes artistes suivis (${state.followedArtists.length})</button></div>
+        ${artistGroups.length ? `<div class="mm-artists-grid">${artistGroups.map((artist, index) => `<button class="mm-artist-card" data-artist="${escapeHtml(artist.name)}"><span class="mm-artist-avatar mm-artist-avatar-${index % 4}">${escapeHtml(artist.name.slice(0,1).toUpperCase())}</span><strong>${escapeHtml(artist.name)}</strong><small>${artist.count} morceau${artist.count > 1 ? "x" : ""}</small><span class="mm-artist-open">Voir le profil →</span></button>`).join("")}</div>` : `<div class="mm-empty"><h3>Les artistes apparaîtront ici.</h3><p>Publie les premiers morceaux pour créer automatiquement le répertoire des artistes.</p></div>`}
+      </section>` : ""}
+      ${state.page === "artiste" ? renderArtistProfile() : ""}
+      ${state.page === "album" ? `<section class="mm-album-detail-head"><button data-page="artiste">← Retour au profil de ${escapeHtml(state.artistName)}</button><p class="mm-kicker">ALBUM / EP · ${escapeHtml(state.artistName)}</p><h1>${escapeHtml(state.albumName)}</h1></section>` : ""}
+      <section class="mm-section mm-catalogue">${state.page === "studio" ? '<p class="mm-kicker">CATALOGUE DE L’ARTISTE</p>' : ""}
+        <div class="mm-section-head"><div><p class="mm-kicker">${state.page === "bibliotheque" ? "PERSONNEL" : "LE CATALOGUE"}</p><h2>${title}</h2><p class="mm-section-intro">${intro}</p></div>${state.page === "playlist" ? `<div class="mm-playlist-actions"><button data-rename-playlist>Renommer</button><button data-delete-playlist>Supprimer</button></div>` : state.page === "artiste" ? `<button class="mm-follow-artist ${state.followedArtists.includes(state.artistName) ? "following" : ""}" data-follow-artist>${state.followedArtists.includes(state.artistName) ? "✓ Suivi" : "+ Suivre l’artiste"}</button>` : ""}</div>
+        <div class="mm-filter-row">
+          <div class="mm-filter-groups">
+            <div class="mm-genre-chips">${genres.map(g => `<button class="${state.genre === g ? "selected" : ""}" data-genre="${escapeHtml(g)}">${escapeHtml(g)}</button>`).join("")}</div>
+            <div class="mm-genre-chips mm-language-chips">${languages.map(language => `<button class="${state.language === language ? "selected" : ""}" data-language="${escapeHtml(language)}">${escapeHtml(language)}</button>`).join("")}</div>
+          </div>
+          <span class="mm-result-count">${tracks.length} morceau${tracks.length > 1 ? "x" : ""}</span>
+        </div>
+        ${tracks.length ? `<div class="mm-track-list"><div class="mm-list-heading"><span>#</span><span>TITRE</span><span>GENRE / LANGUE</span><span>FAVORI</span><span>PLAYLIST</span></div>${tracks.map((track, index) => `<div class="mm-list-row">
+          <button class="mm-list-play" data-play="${escapeHtml(trackId(track))}">▶</button>
+          <div class="mm-list-name"><strong>${escapeHtml(track.title)}</strong><small>${escapeHtml(track.artist || "Artiste mauritanien")}</small></div>
+          <span class="mm-list-genre">${escapeHtml(track.genre || "Non classé")}${track.language ? ` · ${escapeHtml(track.language)}` : ""}</span>
+          <button class="mm-favorite ${isFavorite(track) ? "active" : ""}" data-favorite="${escapeHtml(trackId(track))}">${isFavorite(track) ? "♥" : "♡"}</button>
+          <button class="mm-add-playlist" data-add-playlist="${escapeHtml(trackId(track))}" aria-label="Ajouter à une playlist">＋</button>
+        </div>`).join("")}</div>` : `<div class="mm-empty mm-empty-small"><p>${state.page === "bibliotheque" ? "Tes titres favoris apparaîtront ici." : "Aucun morceau ne correspond à cette recherche pour le moment."}</p>${state.page === "bibliotheque" ? '<button data-page="explorer">Explorer le catalogue</button>' : ""}</div>`}
+      </section>
+      <footer class="mm-footer"><span>MAURITANIAN MUSIC</span><span>Une scène. Plusieurs langues. Une identité musicale.</span><span>© 2026</span></footer>
+    </main>
+    ${renderPlayer()}
+  </div>`;
+  bindHomeEvents();
+}
+function renderPlayer() {
+  const track = state.currentTrack;
+  return `<div class="mm-player-bar">
+    <div class="mm-now-playing">${track ? `<div class="mm-mini-cover">♪</div><div><strong>${escapeHtml(track.title)}</strong><small>${escapeHtml(track.artist)}</small></div><button class="mm-favorite ${isFavorite(track) ? "active" : ""}" data-favorite="${escapeHtml(trackId(track))}">${isFavorite(track) ? "♥" : "♡"}</button>` : `<div class="mm-mini-cover">♫</div><div><strong>Prêt à écouter ?</strong><small>Choisis un morceau du catalogue</small></div>`}</div>
+    <div class="mm-player-controls"><div class="mm-player-buttons"><button id="mm-previous" aria-label="Morceau précédent">|◀</button><button id="mm-play-toggle" aria-label="${isPlaying ? "Pause" : "Lecture"}">${isPlaying ? "Ⅱ" : "▶"}</button><button id="mm-next" aria-label="Morceau suivant">▶|</button></div><div class="mm-player-caption">${track ? escapeHtml(track.title) : "Mauritanian Music"}</div></div>
+    <div class="mm-player-volume"><span>♫</span><div class="mm-volume-line"></div></div>
+  </div>`;
+}
+function bindHomeEvents() {
+  document.querySelectorAll("[data-page]").forEach(button => button.addEventListener("click", () => setPage(button.dataset.page)));
+  document.querySelectorAll("[data-playlist]").forEach(button => button.addEventListener("click", () => {
+    state.selectedPlaylistId = button.dataset.playlist;
+    state.page = "playlist";
+    state.query = "";
+    state.genre = "Tous";
+    state.language = "Toutes";
+    renderHome();
+  }));
+  document.querySelectorAll("[data-add-playlist]").forEach(button => button.addEventListener("click", () => addTrackToPlaylist(button.dataset.addPlaylist)));
+  document.querySelector("#mm-studio-artist")?.addEventListener("change", event => {
+    state.studioArtistName = event.target.value;
+    renderHome();
+  });
+  document.querySelector("[data-open-studio-profile]")?.addEventListener("click", () => {
+    state.artistName = state.studioArtistName;
+    state.page = "artiste";
+    renderHome();
+  });
+  document.querySelectorAll("[data-album]").forEach(button => button.addEventListener("click", () => {
+    state.albumName = button.dataset.album;
+    state.page = "album";
+    state.query = "";
+    state.genre = "Tous";
+    state.language = "Toutes";
+    renderHome();
+  }));
+  document.querySelectorAll("[data-artist]").forEach(button => button.addEventListener("click", () => {
+    state.artistName = button.dataset.artist;
+    state.page = "artiste";
+    state.query = "";
+    state.genre = "Tous";
+    state.language = "Toutes";
+    renderHome();
+  }));
+  document.querySelectorAll("[data-genre]").forEach(button => button.addEventListener("click", () => { state.genre = button.dataset.genre; renderHome(); }));
+  document.querySelectorAll("[data-language]").forEach(button => button.addEventListener("click", () => { state.language = button.dataset.language; renderHome(); }));
+  document.querySelectorAll("[data-play]").forEach(button => button.addEventListener("click", () => playTrack(button.dataset.play)));
+  document.querySelectorAll("[data-favorite]").forEach(button => button.addEventListener("click", () => toggleFavorite(button.dataset.favorite)));
+  document.querySelectorAll("[data-create-playlist]").forEach(button => button.addEventListener("click", createPlaylist));
+  document.querySelector("[data-follow-artist]")?.addEventListener("click", toggleArtistFollow);
+  document.querySelector("[data-rename-playlist]")?.addEventListener("click", renamePlaylist);
+  document.querySelector("[data-delete-playlist]")?.addEventListener("click", deletePlaylist);
+  document.querySelector("#mm-previous")?.addEventListener("click", playPrevious);
+  document.querySelector("#mm-next")?.addEventListener("click", playNext);
+  const search = document.querySelector("#mm-search-input");
+  search?.addEventListener("input", event => {
+    state.query = event.target.value;
+    state.page = "explorer";
+    const pos = event.target.selectionStart;
+    renderHome();
+    const next = document.querySelector("#mm-search-input");
+    next?.focus();
+    next?.setSelectionRange(pos, pos);
+  });
+  document.querySelector("#mm-play-toggle")?.addEventListener("click", togglePlayback);
+}
+function queueForCurrentPage() {
+  if (state.page === "playlist") {
+    const playlist = state.playlists.find(item => item.id === state.selectedPlaylistId);
+    return state.tracks.filter(track => (playlist?.trackIds || []).includes(trackId(track)));
+  }
+  if (state.page === "artiste") return state.tracks.filter(track => (track.artist || "Artiste mauritanien") === state.artistName);
+  if (state.page === "studio") return state.tracks.filter(track => (track.artist || "Artiste mauritanien").trim() === state.studioArtistName);
+  if (state.page === "album") return state.tracks.filter(track => (track.artist || "Artiste mauritanien").trim() === state.artistName && (track.album || "").trim() === state.albumName);
+  if (state.page === "bibliotheque") return state.tracks.filter(isFavorite);
+  return visibleTracks();
+}
+async function playTrack(id, keepQueue = false) {
+  const track = state.tracks.find(item => String(trackId(item)) === String(id));
+  if (!track) return;
+  if (state.currentTrack && trackId(state.currentTrack) === trackId(track)) return togglePlayback();
+  if (!keepQueue) state.queue = queueForCurrentPage();
+  if (!state.queue.some(item => trackId(item) === trackId(track))) state.queue.push(track);
+  state.recentlyPlayed = [trackId(track), ...state.recentlyPlayed.filter(id => String(id) !== String(trackId(track)))].slice(0, 20);
+  saveStore("mm_recently_played", state.recentlyPlayed);
+  state.currentTrack = track;
+  audio.src = track.url;
+  try { await audio.play(); isPlaying = true; }
+  catch { isPlaying = false; }
+  renderHome();
+}
+function playNext() {
+  if (!state.currentTrack) return;
+  const index = state.queue.findIndex(track => trackId(track) === trackId(state.currentTrack));
+  const next = state.queue[index + 1];
+  if (next) playTrack(trackId(next), true);
+}
+function playPrevious() {
+  if (!state.currentTrack) return;
+  if (audio.currentTime > 3) { audio.currentTime = 0; return; }
+  const index = state.queue.findIndex(track => trackId(track) === trackId(state.currentTrack));
+  const previous = state.queue[index - 1];
+  if (previous) playTrack(trackId(previous), true);
+  else audio.currentTime = 0;
+}
+function togglePlayback() {
+  if (!state.currentTrack) return;
+  if (audio.paused) audio.play().then(() => { isPlaying = true; renderHome(); }).catch(() => {});
+  else { audio.pause(); isPlaying = false; renderHome(); }
+}
+function toggleFavorite(id) {
+  const exists = state.favorites.includes(id);
+  state.favorites = exists ? state.favorites.filter(item => item !== id) : [...state.favorites, id];
+  saveStore("mm_favorites", state.favorites);
+  renderHome();
+}
+function createPlaylist() {
+  const name = prompt("Quel nom veux-tu donner à ta playlist ?");
+  if (!name?.trim()) return;
+  const playlist = { id: crypto.randomUUID(), name: name.trim(), trackIds: [], createdAt: new Date().toISOString() };
+  state.playlists.push(playlist);
+  state.selectedPlaylistId = playlist.id;
+  state.page = "playlist";
+  saveStore("mm_playlists", state.playlists);
+  renderHome();
+}
+function toggleArtistFollow() {
+  const name = state.artistName;
+  if (!name) return;
+  state.followedArtists = state.followedArtists.includes(name) ? state.followedArtists.filter(item => item !== name) : [...state.followedArtists, name];
+  saveStore("mm_followed_artists", state.followedArtists);
+  renderHome();
+}
+function renamePlaylist() {
+  const playlist = state.playlists.find(item => item.id === state.selectedPlaylistId);
+  if (!playlist) return;
+  const name = prompt("Nouveau nom de la playlist :", playlist.name);
+  if (!name?.trim()) return;
+  playlist.name = name.trim().slice(0, 60);
+  saveStore("mm_playlists", state.playlists);
+  renderHome();
+}
+function deletePlaylist() {
+  const playlist = state.playlists.find(item => item.id === state.selectedPlaylistId);
+  if (!playlist || !confirm(`Supprimer la playlist « ${playlist.name} » ?`)) return;
+  state.playlists = state.playlists.filter(item => item.id !== playlist.id);
+  state.selectedPlaylistId = "";
+  state.page = "bibliotheque";
+  saveStore("mm_playlists", state.playlists);
+  renderHome();
+}
+function addTrackToPlaylist(id) {
+  if (!state.playlists.length) {
+    alert("Crée d'abord une playlist avec le bouton « Créer une playlist ».");
+    return;
+  }
+  const choices = state.playlists.map((playlist, index) => `${index + 1}. ${playlist.name}`).join("\n");
+  const answer = prompt(`Dans quelle playlist ajouter ce morceau ?\n${choices}\n\nEntre le numéro :`);
+  const index = Number(answer) - 1;
+  if (!Number.isInteger(index) || index < 0 || index >= state.playlists.length) return;
+  const playlist = state.playlists[index];
+  playlist.trackIds ||= [];
+  if (!playlist.trackIds.includes(id)) playlist.trackIds.push(id);
+  saveStore("mm_playlists", state.playlists);
+  state.selectedPlaylistId = playlist.id;
+  state.page = "playlist";
+  renderHome();
+}
+audio.addEventListener("ended", () => {
+  isPlaying = false;
+  playNext();
+  if (!isPlaying) renderHome();
+});
+audio.addEventListener("pause", () => { isPlaying = false; });
+audio.addEventListener("play", () => { isPlaying = true; });
 
 async function loadTracks() {
   try {
     const response = await fetch("/api/tracks");
-    if (!response.ok) throw new Error("Impossible de charger les morceaux.");
+    if (!response.ok) throw new Error("Catalogue indisponible");
     const data = await response.json();
-    state.uploadedTracks = Array.isArray(data.tracks) ? data.tracks : [];
-  } catch (error) {
-    console.warn(error);
-  }
-}
-
-function renderHome() {
-  const tracks = state.uploadedTracks.length ? state.uploadedTracks : demoTracks;
-  const filtered = tracks.filter((track) => {
-    const matchesQuery = `${track.title} ${track.artist} ${track.genre}`.toLowerCase().includes(state.query.toLowerCase());
-    return matchesQuery && (state.genre === "Tous" || track.genre === state.genre);
-  });
-  const genres = ["Tous", ...new Set([...state.uploadedTracks.map((track) => track.genre), ...demoTracks.map((track) => track.genre)].filter(Boolean))];
-
-  app.innerHTML = `
-    <div class="site-shell">
-      <header class="topbar">
-        <a class="brand" href="#" aria-label="Accueil Mauritanian Music">
-          <span class="brand-icon">M</span>
-          <span>MAURITANIAN<span class="brand-light">MUSIC</span></span>
-        </a>
-        <nav class="nav-links" aria-label="Navigation principale">
-          <a class="active" href="#decouvrir">Découvrir</a>
-          <a href="#genres">Genres</a>
-          <a href="#apropos">À propos</a>
-        </nav>
-        <a class="login-button admin-link" href="#admin">Administration ↗</a>
-      </header>
-
-      <main>
-        <section class="hero">
-          <div class="hero-copy">
-            <p class="eyebrow"><span></span> LE SON DE NOTRE PAYS</p>
-            <h1>La musique<br />mauritanienne <em>à portée de main.</em></h1>
-            <p class="hero-description">Une plateforme pour découvrir, écouter et faire rayonner les artistes de Mauritanie.</p>
-            <a class="primary-button" href="#decouvrir">Explorer la musique <span>↗</span></a>
-          </div>
-          <div class="hero-art" aria-label="Illustration abstraite inspirée du désert mauritanien">
-            <div class="sun"></div><div class="dune dune-back"></div><div class="dune dune-front"></div>
-            <div class="hero-note">♪</div>
-            <div class="art-caption">MAURITANIE · AFRIQUE</div>
-          </div>
-          <div class="hero-index">01 <span>/ 04</span></div>
-        </section>
-
-        <section class="discovery section" id="decouvrir">
-          <div class="section-heading">
-            <div><p class="eyebrow">LE CATALOGUE</p><h2>À découvrir</h2></div>
-            <p class="section-note">Les sons et les voix qui racontent<br />la richesse de la Mauritanie.</p>
-          </div>
-          <div class="filters">
-            <label class="search-box"><span>⌕</span><input id="search" type="search" placeholder="Rechercher un titre, un artiste..." value="${escapeHtml(state.query)}" /></label>
-            <div class="genre-filters" id="genres">
-              ${genres.map((genre) => `<button class="filter ${state.genre === genre ? "selected" : ""}" data-genre="${escapeHtml(genre)}">${escapeHtml(genre)}</button>`).join("")}
-            </div>
-          </div>
-          <div class="track-grid">${filtered.length ? filtered.map(trackCard).join("") : '<p class="empty-state">Aucun résultat. Essaie un autre mot ou un autre genre.</p>'}</div>
-          <p class="demo-note">${state.uploadedTracks.length ? "Écoute les morceaux publiés sur Mauritanian Music." : "Catalogue de démonstration — les titres affichés sont des exemples. Ajoute tes premiers morceaux depuis l'espace Administration."}</p>
-        </section>
-
-        <section class="mission" id="apropos">
-          <p class="eyebrow">NOTRE AMBITION</p>
-          <h2>Une scène. Plusieurs langues.<br /><em>Une identité musicale.</em></h2>
-          <p>Mettre les artistes mauritaniens au centre, valoriser toutes nos langues et rendre notre musique accessible partout.</p>
-        </section>
-      </main>
-
-      <footer><a class="brand footer-brand" href="#"><span class="brand-icon">M</span><span>MAURITANIAN<span class="brand-light">MUSIC</span></span></a><span>Un projet dédié à la musique mauritanienne.</span><span>© 2026</span></footer>
-    </div>
-  `;
-
-  document.querySelector("#search").addEventListener("input", (event) => {
-    state.query = event.target.value;
-    const position = event.target.selectionStart;
-    renderHome();
-    const input = document.querySelector("#search");
-    input.focus();
-    input.setSelectionRange(position, position);
-  });
-
-  document.querySelectorAll("[data-genre]").forEach((button) => {
-    button.addEventListener("click", () => {
-      state.genre = button.dataset.genre;
-      renderHome();
-    });
-  });
-
-  document.querySelectorAll("[data-play-track]").forEach((button) => {
-    button.addEventListener("click", async () => {
-      const player = button.closest(".track-card")?.querySelector("audio.track-player");
-      if (!player) return;
-      document.querySelectorAll("audio.track-player").forEach((other) => {
-        if (other !== player) other.pause();
-      });
-      try {
-        await player.play();
-      } catch (error) {
-        console.warn("La lecture n'a pas pu démarrer.", error);
-      }
-    });
-  });
+    state.tracks = Array.isArray(data.tracks) ? data.tracks : [];
+  } catch (error) { console.warn(error); }
 }
 
 async function renderAdmin() {
-  app.innerHTML = `
-    <div class="site-shell admin-shell">
-      <header class="topbar">
-        <a class="brand" href="#"><span class="brand-icon">M</span><span>MAURITANIAN<span class="brand-light">MUSIC</span></span></a>
-        <a class="login-button" href="#">← Retour au site</a>
-      </header>
-      <main class="admin-main">
-        <p class="eyebrow">ESPACE DE GESTION</p>
-        <h1>Ajouter un <em>morceau.</em></h1>
-        <p class="hero-description">Envoie un fichier audio vers le stockage sécurisé de Mauritanian Music.</p>
-        <form id="upload-form" class="upload-form">
-          <label>Clé secrète de téléversement
-            <input id="upload-token" type="password" autocomplete="off" placeholder="Saisis ton UPLOAD_TOKEN" required />
-            <small>Cette clé n'est pas enregistrée sur le site. Ne la partage avec personne.</small>
-          </label>
-          <label>Titre du morceau
-            <input id="track-title" type="text" maxlength="160" placeholder="Ex. : Voix du désert" required />
-          </label>
-          <label>Nom de l'artiste
-            <input id="track-artist" type="text" maxlength="120" placeholder="Ex. : Nom de l'artiste" required />
-          </label>
-          <label>Genre musical
-            <input id="track-genre" type="text" maxlength="60" placeholder="Ex. : Pulaar, Soninké, Afro..." />
-          </label>
-          <label>Fichier audio
-            <input id="track-file" type="file" accept="audio/*,.mp3,.m4a,.aac,.ogg,.wav,.flac,.webm" required />
-            <small>Formats acceptés : MP3, M4A, AAC, OGG, WAV, FLAC et WEBM. Taille maximale : 100 Mo.</small>
-          </label>
-          <button class="primary-button upload-submit" type="submit">Envoyer le morceau <span>↗</span></button>
-          <p id="upload-status" class="upload-status" role="status" aria-live="polite"></p>
-        </form>
-        <section class="admin-library">
-          <div class="section-heading"><div><p class="eyebrow">STOCKAGE R2</p><h2>Morceaux publiés</h2></div></div>
-          <div id="admin-track-list" class="admin-track-list">Chargement du catalogue…</div>
-        </section>
-      </main>
-      <footer><a class="brand footer-brand" href="#"><span class="brand-icon">M</span><span>MAURITANIAN<span class="brand-light">MUSIC</span></span></a><span>Administration du catalogue.</span><span>© 2026</span></footer>
-    </div>
-  `;
-
+  app.innerHTML = `<div class="site-shell admin-shell"><header class="topbar"><a class="brand" href="#"><span class="brand-icon">M</span><span>MAURITANIAN<span class="brand-light">MUSIC</span></span></a><a class="login-button" href="#">← Retour au site</a></header>
+  <main class="admin-main"><p class="eyebrow">ESPACE DE GESTION</p><h1>Ajouter un <em>morceau.</em></h1><p class="hero-description">Envoie un fichier audio vers le stockage sécurisé de Mauritanian Music.</p>
+  <form id="upload-form" class="upload-form">
+    <label>Clé secrète de téléversement<input id="upload-token" type="password" autocomplete="off" placeholder="Saisis ton UPLOAD_TOKEN" required /><small>Cette clé n'est pas enregistrée sur le site. Ne la partage avec personne.</small></label>
+    <label>Titre du morceau<input id="track-title" type="text" maxlength="160" required /></label>
+    <label>Nom de l'artiste<input id="track-artist" type="text" maxlength="120" required /></label>
+    <label>Genre musical<input id="track-genre" type="text" maxlength="60" placeholder="Afro, traditionnel, rap..." /></label>
+    <label>Album / EP (facultatif)<input id="track-album" type="text" maxlength="120" placeholder="Nom de l’album ou de l’EP" /></label>
+    <label>Langue du morceau<input id="track-language" type="text" maxlength="40" placeholder="Pulaar, Hassaniya, Soninké, Wolof..." /></label>
+    <details class="artist-profile-fields"><summary>Informations du profil artiste (facultatif)</summary>
+      <label>Ville de l’artiste<input id="artist-city" type="text" maxlength="80" placeholder="Nouakchott, Nouadhibou, Kaédi..." /></label>
+      <label>Biographie courte<textarea id="artist-bio" maxlength="500" rows="3" placeholder="Présente l’artiste en quelques phrases."></textarea></label>
+      <label>Lien Instagram<input id="artist-instagram" type="url" maxlength="300" placeholder="https://instagram.com/..." /></label>
+      <label>Lien YouTube<input id="artist-youtube" type="url" maxlength="300" placeholder="https://youtube.com/..." /></label>
+      <small>Ces informations publiques seront affichées sur le profil de l’artiste associé au morceau.</small>
+    </details>
+    <label>Fichier audio<input id="track-file" type="file" accept="audio/*,.mp3,.m4a,.aac,.ogg,.wav,.flac,.webm" required /><small>MP3, M4A, AAC, OGG, WAV, FLAC ou WEBM. Maximum : 100 Mo.</small></label>
+    <button class="primary-button upload-submit" type="submit">Envoyer le morceau ↗</button><p id="upload-status" class="upload-status" role="status"></p>
+  </form><section class="admin-library"><div class="section-heading"><div><p class="eyebrow">STOCKAGE R2</p><h2>Morceaux publiés</h2></div></div><div id="admin-track-list" class="admin-track-list">Chargement…</div></section></main></div>`;
   const form = document.querySelector("#upload-form");
   const status = document.querySelector("#upload-status");
-  form.addEventListener("submit", async (event) => {
+  form.addEventListener("submit", async event => {
     event.preventDefault();
     const token = document.querySelector("#upload-token").value.trim();
     const title = document.querySelector("#track-title").value.trim();
     const artist = document.querySelector("#track-artist").value.trim();
     const genre = document.querySelector("#track-genre").value.trim();
+    const album = document.querySelector("#track-album").value.trim();
+    const language = document.querySelector("#track-language").value.trim();
+    const artistCity = document.querySelector("#artist-city").value.trim();
+    const artistBio = document.querySelector("#artist-bio").value.trim();
+    const artistInstagram = document.querySelector("#artist-instagram").value.trim();
+    const artistYoutube = document.querySelector("#artist-youtube").value.trim();
     const file = document.querySelector("#track-file").files[0];
-
     if (!file) return;
-    if (file.size > 100 * 1024 * 1024) {
-      status.textContent = "Le fichier dépasse la limite de 100 Mo.";
-      status.className = "upload-status error";
-      return;
+    if (file.size > 100 * 1024 * 1024 || !file.type.startsWith("audio/")) {
+      status.textContent = "Vérifie le format audio et la limite de 100 Mo.";
+      status.className = "upload-status error"; return;
     }
-    if (!file.type.startsWith("audio/")) {
-      status.textContent = "Choisis un fichier audio accepté.";
-      status.className = "upload-status error";
-      return;
-    }
-
     const submit = form.querySelector("button[type=submit]");
-    submit.disabled = true;
-    submit.textContent = "Envoi en cours…";
-    status.textContent = "Téléversement du fichier…";
-    status.className = "upload-status";
-
+    submit.disabled = true; status.textContent = "Téléversement en cours…";
     try {
-      const response = await fetch("/api/upload", {
-        method: "POST",
-        headers: {
-          "Authorization": `Bearer ${token}`,
-          "Content-Type": file.type,
-          "X-Track-Title": title,
-          "X-Track-Artist": artist,
-          "X-Track-Genre": genre
-        },
-        body: file
-      });
+      const response = await fetch("/api/upload", { method:"POST", headers:{
+        "Authorization": `Bearer ${token}`, "Content-Type":file.type,
+        "X-Track-Title":title, "X-Track-Artist":artist, "X-Track-Genre":genre, "X-Track-Album":album, "X-Track-Language":language,
+        "X-Artist-City":artistCity, "X-Artist-Bio":artistBio, "X-Artist-Instagram":artistInstagram, "X-Artist-YouTube":artistYoutube
+      }, body:file });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || "L'envoi a échoué.");
-      status.textContent = "Morceau envoyé avec succès ! Il est maintenant disponible dans le catalogue.";
+      status.textContent = "Morceau envoyé avec succès !";
       status.className = "upload-status success";
-      document.querySelector("#track-title").value = "";
-      document.querySelector("#track-artist").value = "";
-      document.querySelector("#track-genre").value = "";
-      document.querySelector("#track-file").value = "";
-      await refreshAdminTracks();
-    } catch (error) {
-      status.textContent = error.message;
-      status.className = "upload-status error";
-    } finally {
-      submit.disabled = false;
-      submit.innerHTML = 'Envoyer le morceau <span>↗</span>';
-    }
+      form.reset(); await refreshAdminTracks();
+    } catch(error) { status.textContent = error.message; status.className = "upload-status error"; }
+    finally { submit.disabled = false; }
   });
-
   await refreshAdminTracks();
 }
-
 async function refreshAdminTracks() {
   const list = document.querySelector("#admin-track-list");
   if (!list) return;
   try {
     const response = await fetch("/api/tracks");
     const data = await response.json();
-    const tracks = data.tracks || [];
-    list.innerHTML = tracks.length
-      ? tracks.map((track) => `<div class="admin-track"><div><strong>${escapeHtml(track.title)}</strong><span>${escapeHtml(track.artist)} · ${escapeHtml(track.genre)}</span></div><a href="${escapeHtml(track.url)}" target="_blank" rel="noopener">Écouter ↗</a></div>`).join("")
-      : '<p class="empty-state">Aucun morceau publié pour le moment.</p>';
-  } catch {
-    list.textContent = "Impossible de charger les morceaux.";
-  }
+    list.innerHTML = (data.tracks || []).map(track => `<div class="admin-track"><div><strong>${escapeHtml(track.title)}</strong><span>${escapeHtml(track.artist)} · ${escapeHtml(track.genre)}</span></div></div>`).join("") || '<p class="empty-state">Aucun morceau publié.</p>';
+  } catch { list.textContent = "Impossible de charger les morceaux."; }
 }
-
 function render() {
   if (location.hash === "#admin") renderAdmin();
   else renderHome();
 }
-
 window.addEventListener("hashchange", render);
-loadTracks().then(() => {
-  if (location.hash !== "#admin") renderHome();
-});
+loadTracks().then(() => { if (location.hash !== "#admin") renderHome(); });
 render();
