@@ -11,7 +11,8 @@ const state = {
   currentTrack: null,
   queue: [],
   favorites: readStore("mm_favorites", []),
-  playlists: readStore("mm_playlists", [])
+  playlists: readStore("mm_playlists", []),
+  recentlyPlayed: readStore("mm_recently_played", [])
 };
 
 const app = document.querySelector("#app");
@@ -120,6 +121,7 @@ function renderHome() {
   const artistNames = [...new Set(all.map(t => (t.artist || "Artiste mauritanien").trim()).filter(Boolean))].sort((a,b) => a.localeCompare(b));
   const artistGroups = artistNames.map(name => ({ name, count: all.filter(t => (t.artist || "Artiste mauritanien").trim() === name).length }));
   const featured = all.slice(0, 4);
+  const recentTracks = state.recentlyPlayed.map(id => all.find(track => String(trackId(track)) === String(id))).filter(Boolean).slice(0, 4);
   app.innerHTML = `<div class="mm-app">
     ${renderNav()}
     <main class="mm-main">
@@ -139,6 +141,10 @@ function renderHome() {
       ${state.page === "accueil" && !state.query ? `<section class="mm-section mm-featured-section">
         <div class="mm-section-head"><div><p class="mm-kicker">À ÉCOUTER</p><h2>Dans la sélection</h2></div><button data-page="explorer" class="mm-text-link">Tout explorer →</button></div>
         ${featured.length ? `<div class="mm-featured-grid">${featured.map(trackCard).join("")}</div>` : `<div class="mm-empty"><span>♫</span><h3>La scène mauritanienne arrive ici.</h3><p>Les morceaux publiés apparaîtront automatiquement dans cette sélection.</p><a href="#admin">Ajouter un premier morceau ↗</a></div>`}
+      </section>` : ""}
+      ${state.page === "accueil" && recentTracks.length ? `<section class="mm-section mm-recent-section">
+        <div class="mm-section-head"><div><p class="mm-kicker">REPRENDRE L'ÉCOUTE</p><h2>Écoutés récemment</h2></div></div>
+        <div class="mm-featured-grid">${recentTracks.map(trackCard).join("")}</div>
       </section>` : ""}
       ${state.page === "artistes" ? `<section class="mm-section mm-artists-section">
         <div class="mm-section-head"><div><p class="mm-kicker">LA SCÈNE LOCALE</p><h2>Les artistes</h2><p class="mm-section-intro">Découvre les artistes représentés par les morceaux déjà publiés sur la plateforme.</p></div></div>
@@ -230,6 +236,8 @@ async function playTrack(id, keepQueue = false) {
   if (state.currentTrack && trackId(state.currentTrack) === trackId(track)) return togglePlayback();
   if (!keepQueue) state.queue = queueForCurrentPage();
   if (!state.queue.some(item => trackId(item) === trackId(track))) state.queue.push(track);
+  state.recentlyPlayed = [trackId(track), ...state.recentlyPlayed.filter(id => String(id) !== String(trackId(track)))].slice(0, 20);
+  saveStore("mm_recently_played", state.recentlyPlayed);
   state.currentTrack = track;
   audio.src = track.url;
   try { await audio.play(); isPlaying = true; }
