@@ -73,15 +73,21 @@ export default {
 
     if (url.pathname === "/api/tracks" && request.method === "GET") {
       const listed = await env.MUSIC_STORE.list({ prefix: "tracks/", limit: 1000 });
-      const tracks = listed.objects.map((object) => ({
-        key: object.key,
-        title: object.customMetadata?.title || object.key.split("/").pop(),
-        artist: object.customMetadata?.artist || "Artiste mauritanien",
-        genre: object.customMetadata?.genre || "Non classé",
-        contentType: object.httpMetadata?.contentType || "audio/mpeg",
-        size: object.size,
-        uploaded: object.uploaded,
-        url: "/api/audio/" + object.key.split("/").map(encodeURIComponent).join("/")
+      // R2 list entries do not reliably include custom metadata; read each
+      // object's headers so the catalogue can display the title and artist.
+      const tracks = await Promise.all(listed.objects.map(async (object) => {
+        const stored = await env.MUSIC_STORE.head(object.key);
+        const metadata = stored?.customMetadata || object.customMetadata || {};
+        return {
+          key: object.key,
+          title: metadata.title || object.key.split("/").pop(),
+          artist: metadata.artist || "Artiste mauritanien",
+          genre: metadata.genre || "Non classé",
+          contentType: stored?.httpMetadata?.contentType || object.httpMetadata?.contentType || "audio/mpeg",
+          size: object.size,
+          uploaded: object.uploaded,
+          url: "/api/audio/" + object.key.split("/").map(encodeURIComponent).join("/")
+        };
       }));
       return json({ tracks, truncated: listed.truncated });
     }
