@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""Apply all D1 migrations to an in-memory SQLite database and check invariants.
+
+Uses only Python's standard library. Run with:
+    python3 scripts/test-migrations.py
+"""
+from pathlib import Path
+import sqlite3
+
+ROOT = Path(__file__).resolve().parents[1]
+MIGRATIONS = [
+    ROOT / "migrations/0001_catalogue_and_community.sql",
+    ROOT / "migrations/0002_identity_and_artist_ownership.sql",
+    ROOT / "migrations/0003_artist_studio_and_releases.sql",
+]
+
+
+def require(condition, message):
+    if not condition:
+        raise AssertionError(message)
+
+
+def expect_integrity_error(connection, sql, parameters=()):
+    try:
+        connection.execute(sql, parameters)
+    except sqlite3.IntegrityError:
+        return
+    raise AssertionError(f"Expected an integrity constraint to reject: {sql}")
+
+
+def main():
+    db = sqlite3.connect(":memory:")
+    db.execute("PRAGMA foreign_keys = ON")
+
+    for migration in MIGRATIONS:
+        require(migration.is_file(), f"Missing migration: {migration.name}")
+        db.executescript(migration.read_text(encoding="utf-8"))
+        print(f"PASS applied {migration.name}")
+
+    tables = {
+        row[0]
+        for row in db.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+        )
+    }
+    expected_tables = {
+        "artists", "albums", "tracks", "playlists", "playlist_tracks",
+        "user_favorites", "artist_follows", "users", "user_sessions",
+        "email_verification_tokens", "password_reset_tokens",
+        "artist_memberships", "artist_invites", "security_audit_log",
+        "artist_verification_requests",
+    }
+    require(expected_tables <= tables, "One or more expected tables are missing")
+
+    db.execute(
+        "INSERT INTO artists (id, slug, display_name) VALUES (?, ?, ?)",
+        ("artist-1", "artist-one", "Artist One"),
+    )
+    db.execute(
+        "INSERT INTO users (id, email, password_hash, display_name, status) "
+        "VALUES (?, ?, ?, ?, ?)",
+        ("user-1", "artist@example.test", "test-hash", "Artist User", "active"),
+    )
+    db.execute(
+        "INSERT INTO artist_memberships (artist_id, user_id, role) "
+        "VALUES (?, ?, ?)",
+        ("artist-1", "user-1", "owner"),
+    )
+    db.execute(
+        "INSERT INTO albums (id, artist_id, title, slug, release_type, status) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        ("album-1", "artist-1", "First Single", "first-single", "single", "draft"),
+    )
+    db.execute(
+        "INSERT INTO tracks (id, artist_id, album_id, r2_key, title, track_number) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        ("track-1", "artist-1", "album-1", "tracks/test.mp3", "First Track", 1),
+    )
+    db.commit()
+    print("PASS valid artist, membership, release, and track records")
+
+    expect_integrity_error(
+        db,
+        "INSERT INTO artist_memberships (artist_id, user_id, role) VALUES (?, ?, ?)",
+        ("artist-1", "user-1", "administrator"),
+    )
+    expect_integrity_error(
+        db,
+        "INSERT INTO albums (id, artist_id, title, slug, release_type, status) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        ("album-bad", "artist-1", "Bad", "bad", "mixtape", "draft"),
+    )
+    expect_integrity_error(
+        db,
+        "INSERT INTO tracks (id, artist_id, album_id, r2_key, title, track_number) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        ("track-bad", "artist-1", "album-1", "tracks/bad.mp3", "Bad", 0),
+    )
+    expect_integrity_error(
+        db,
+        "INSERT INTO tracks (id, artist_id, album_id, r2_key, title, explicit_content) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        ("track-bad-2", "artist-1", "album-1", "tracks/bad2.mp3", "Bad", 2),
+    )
+    print("PASS role, release-type, track-number, and explicit-content constraints")
+
+    db.execute(
+        "INSERT INTO tracks (id, artist_id, album_id, r2_key, title, isrc) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        ("track-2", "artist-1", "album-1", "tracks/second.mp3", "Second", "TEST12345678"),
+    )
+    expect_integrity_error(
+        db,
+        "INSERT INTO tracks (id, artist_id, album_id, r2_key, title, isrc) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        ("track-3", "artist-1", "album-1", "tracks/third.mp3", "Third", "TEST12345678"),
+    )
+    print("PASS non-empty ISRC uniqueness")
+
+    db.execute("DELETE FROM artists WHERE id = ?", ("artist-1",))
+    remaining = db.execute(
+        "SELECT COUNT(*) FROM albums WHERE artist_id = ?", ("artist-1",)
+    ).fetchone()[0]
+    require(remaining == 0, "Artist deletion did not cascade to albums")
+    print("PASS foreign-key cascade behavior")
+
+    db.close()
+    print("All migration checks passed.")
+
+
+if __name__ == "__main__":
+    main()
