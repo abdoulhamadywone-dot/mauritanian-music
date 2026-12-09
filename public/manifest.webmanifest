@@ -1,0 +1,21 @@
+{
+  "id": "/",
+  "name": "Mauritanian Music",
+  "short_name": "MM Music",
+  "description": "La musique de Mauritanie, ses artistes et ses langues.",
+  "lang": "fr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0D0D0C",
+  "theme_color": "#0D0D0C",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
