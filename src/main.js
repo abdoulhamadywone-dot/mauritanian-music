@@ -501,6 +501,13 @@ function render() {
   if (location.hash === "#admin") renderAdmin();
   else renderHome();
 }
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/service-worker.js").catch(error => {
+      console.warn("Installation hors ligne indisponible :", error);
+    });
+  }, { once: true });
+}
 window.addEventListener("hashchange", render);
 loadTracks().then(() => { if (location.hash !== "#admin") renderHome(); });
 render();
