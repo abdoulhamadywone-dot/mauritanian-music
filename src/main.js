@@ -237,7 +237,6 @@ function createPlaylist() {
   const playlist = { id: crypto.randomUUID(), name: name.trim(), trackIds: [], createdAt: new Date().toISOString() };
   state.playlists.push(playlist);
   state.selectedPlaylistId = playlist.id;
-  saveStore("mm_playlists", state.playlists);
   state.page = "playlist";
   saveStore("mm_playlists", state.playlists);
   renderHome();
