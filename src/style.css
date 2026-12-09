@@ -407,3 +407,10 @@ body{background:#0b0d0c;color:#f6f3eb}
 .mm-playlist-actions button:hover{background:#d69a45;color:#17120b}
 .mm-playlist-actions button[data-delete-playlist]{border-color:#65433b;color:#d99b86}
 @media(max-width:650px){.mm-player-buttons{gap:4px}.mm-player-buttons button{width:25px;height:28px;font-size:10px}.mm-player-buttons #mm-play-toggle{width:35px;height:35px}}
+
+
+/* Followed artist controls */
+.mm-follow-artist{padding:9px 15px;border:1px solid #8b6a3e;border-radius:22px;background:transparent;color:#e6b86b;font-size:10px;font-weight:700;cursor:pointer;white-space:nowrap}
+.mm-follow-artist:hover,.mm-follow-artist.following{background:#d69a45;color:#17120b;border-color:#d69a45}
+.mm-sidebar .mm-side-action{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:650px){.mm-follow-artist{padding:8px 11px;font-size:9px}}
