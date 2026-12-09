@@ -84,6 +84,10 @@ export default {
           artist: metadata.artist || "Artiste mauritanien",
           genre: metadata.genre || "Non classé",
           language: metadata.language || "",
+          artistCity: metadata.artistCity || "",
+          artistBio: metadata.artistBio || "",
+          artistInstagram: metadata.artistInstagram || "",
+          artistYoutube: metadata.artistYoutube || "",
           contentType: stored?.httpMetadata?.contentType || object.httpMetadata?.contentType || "audio/mpeg",
           size: object.size,
           uploaded: object.uploaded,
@@ -115,6 +119,10 @@ export default {
       const artist = (request.headers.get("X-Track-Artist") || "").trim().slice(0, 120);
       const genre = (request.headers.get("X-Track-Genre") || "").trim().slice(0, 60);
       const language = (request.headers.get("X-Track-Language") || "").trim().slice(0, 40);
+      const artistCity = (request.headers.get("X-Artist-City") || "").trim().slice(0, 80);
+      const artistBio = (request.headers.get("X-Artist-Bio") || "").trim().slice(0, 500);
+      const artistInstagram = (request.headers.get("X-Artist-Instagram") || "").trim().slice(0, 300);
+      const artistYoutube = (request.headers.get("X-Artist-YouTube") || "").trim().slice(0, 300);
       if (!title || !artist) {
         return json({ error: "Le titre et le nom de l'artiste sont obligatoires." }, 400);
       }
@@ -122,7 +130,7 @@ export default {
       const key = `tracks/${crypto.randomUUID()}.${extensionFor(contentType)}`;
       await env.MUSIC_STORE.put(key, request.body, {
         httpMetadata: { contentType, cacheControl: "public, max-age=31536000, immutable" },
-        customMetadata: { title, artist, genre, language }
+        customMetadata: { title, artist, genre, language, artistCity, artistBio, artistInstagram, artistYoutube }
       });
       return json({ ok: true, key, url: "/api/audio/" + key.split("/").map(encodeURIComponent).join("/") }, 201);
     }
