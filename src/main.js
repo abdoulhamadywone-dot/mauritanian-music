@@ -104,11 +104,16 @@ function renderArtistProfile() {
   const languages = [...new Set(tracks.map(track => track.language).filter(Boolean))].slice(0, 4);
   const instagram = safeSocialUrl(profile.artistInstagram);
   const youtube = safeSocialUrl(profile.artistYoutube);
+  const albums = [...new Set(tracks.map(track => (track.album || "").trim()).filter(Boolean))];
+  const albumSection = albums.length ? '<section class="mm-artist-albums"><h3>Albums & EP</h3><div class="mm-album-grid">' + albums.map(name => {
+    const albumTracks = tracks.filter(track => (track.album || "").trim() === name);
+    return '<article class="mm-album-card"><span class="mm-album-cover">♫</span><div><strong>' + escapeHtml(name) + '</strong><small>' + albumTracks.length + ' morceau(x)</small></div></article>';
+  }).join("") + '</div></section>' : "";
   return '<section class="mm-artist-profile"><div class="mm-artist-profile-avatar">' + escapeHtml(state.artistName.slice(0,1).toUpperCase()) + '</div><div class="mm-artist-profile-copy"><p class="mm-kicker">PROFIL ARTISTE · MAURITANIE</p><h1>' + escapeHtml(state.artistName) + '</h1><p class="mm-artist-location">' + (profile.artistCity ? "⌖ " + escapeHtml(profile.artistCity) : "Scène musicale mauritanienne") + " · " + tracks.length + ' morceau(x)</p>' +
     (profile.artistBio ? '<p class="mm-artist-bio">' + escapeHtml(profile.artistBio) + '</p>' : '<p class="mm-artist-bio mm-profile-pending">Biographie à compléter depuis l’espace de publication.</p>') +
     '<div class="mm-artist-tags">' + genres.concat(languages).map(item => '<span>' + escapeHtml(item) + '</span>').join("") + '</div><div class="mm-artist-links">' +
     (instagram ? '<a href="' + escapeHtml(instagram) + '" target="_blank" rel="noopener noreferrer">Instagram ↗</a>' : "") +
-    (youtube ? '<a href="' + escapeHtml(youtube) + '" target="_blank" rel="noopener noreferrer">YouTube ↗</a>' : "") + '</div></div></section>';
+    (youtube ? '<a href="' + escapeHtml(youtube) + '" target="_blank" rel="noopener noreferrer">YouTube ↗</a>' : "") + '</div></div></section>' + albumSection;
 }
 function renderHome() {
   const all = state.tracks;
@@ -371,6 +376,7 @@ async function renderAdmin() {
     <label>Titre du morceau<input id="track-title" type="text" maxlength="160" required /></label>
     <label>Nom de l'artiste<input id="track-artist" type="text" maxlength="120" required /></label>
     <label>Genre musical<input id="track-genre" type="text" maxlength="60" placeholder="Afro, traditionnel, rap..." /></label>
+    <label>Album / EP (facultatif)<input id="track-album" type="text" maxlength="120" placeholder="Nom de l’album ou de l’EP" /></label>
     <label>Langue du morceau<input id="track-language" type="text" maxlength="40" placeholder="Pulaar, Hassaniya, Soninké, Wolof..." /></label>
     <details class="artist-profile-fields"><summary>Informations du profil artiste (facultatif)</summary>
       <label>Ville de l’artiste<input id="artist-city" type="text" maxlength="80" placeholder="Nouakchott, Nouadhibou, Kaédi..." /></label>
@@ -390,6 +396,7 @@ async function renderAdmin() {
     const title = document.querySelector("#track-title").value.trim();
     const artist = document.querySelector("#track-artist").value.trim();
     const genre = document.querySelector("#track-genre").value.trim();
+    const album = document.querySelector("#track-album").value.trim();
     const language = document.querySelector("#track-language").value.trim();
     const artistCity = document.querySelector("#artist-city").value.trim();
     const artistBio = document.querySelector("#artist-bio").value.trim();
@@ -406,7 +413,7 @@ async function renderAdmin() {
     try {
       const response = await fetch("/api/upload", { method:"POST", headers:{
         "Authorization": `Bearer ${token}`, "Content-Type":file.type,
-        "X-Track-Title":title, "X-Track-Artist":artist, "X-Track-Genre":genre, "X-Track-Language":language,
+        "X-Track-Title":title, "X-Track-Artist":artist, "X-Track-Genre":genre, "X-Track-Album":album, "X-Track-Language":language,
         "X-Artist-City":artistCity, "X-Artist-Bio":artistBio, "X-Artist-Instagram":artistInstagram, "X-Artist-YouTube":artistYoutube
       }, body:file });
       const result = await response.json().catch(() => ({}));
