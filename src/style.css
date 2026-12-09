@@ -101,3 +101,12 @@ footer{border-top:1px solid #ffffff16;min-height:85px;display:flex;align-items:c
 .cover-link:hover .cover{filter:brightness(1.18)}
 .track-open-link{display:inline-block;margin-top:10px;color:#d5aa6b;font-size:10px}
 .track-card:has(.cover-link){cursor:pointer}
+
+
+/* Lecture directe depuis la miniature */
+.cover-play-button{display:block;width:100%;padding:0;border:0;background:transparent;position:relative;cursor:pointer;text-align:inherit}
+.cover-play-button .cover{transition:filter .2s ease}
+.cover-play-button:hover .cover{filter:brightness(1.18)}
+.cover-play-hint{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:9px 14px;border-radius:24px;background:#10130fdd;color:#f4f1e9;font-size:11px;opacity:0;transition:opacity .2s ease;pointer-events:none}
+.cover-play-button:hover .cover-play-hint,.cover-play-button:focus-visible .cover-play-hint{opacity:1}
+.cover-play-button:focus-visible{outline:2px solid #d5aa6b;outline-offset:3px}
