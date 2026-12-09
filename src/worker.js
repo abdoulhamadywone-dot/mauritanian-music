@@ -6,7 +6,7 @@ export default {
       return Response.json({
         ok: true,
         service: "Mauritanian Music",
-        storage: "connected"
+        r2Configured: Boolean(env.MUSIC_STORE)
       });
     }
 
