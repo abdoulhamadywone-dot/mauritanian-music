@@ -18,15 +18,13 @@ The schema is a data foundation, not an authentication system. Do not expose wri
 
 1. Create a Cloudflare D1 database for the Mauritanian Music Worker.
 2. Bind it in the Worker configuration using the binding name `DB` and the database ID supplied by Cloudflare.
-3. Apply this migration with Wrangler: `npx wrangler d1 migrations apply <DATABASE_NAME> --remote`.
+3. Apply migrations in numerical order: `0001_catalogue_and_community.sql`, `0002_identity_and_artist_ownership.sql`, then `0003_artist_studio_and_releases.sql`.
 4. Add server routes that use prepared statements and validate every input.
 5. Add authentication and ownership checks before enabling user-specific writes.
 
-Apply migrations in numerical order: `0001_catalogue_and_community.sql`, `0002_identity_and_artist_ownership.sql`, then `0003_artist_studio_and_releases.sql`.
+See `docs/ARTIST-STUDIO.md` for the future artist workspace, `docs/ACCOUNT-SECURITY.md` for account/session security, and `docs/ACCOUNT-API-CONTRACT.md` for the planned routes, role boundaries, release state machine, and required security tests. These documents are implementation requirements, not active APIs. The migrations only create schema; they do not activate authentication.
 
-See `docs/ARTIST-STUDIO.md` for the future artist workspace and release workflow. See `docs/ACCOUNT-SECURITY.md` for the required account, session, verification, password-reset, and artist-ownership security design. See `docs/ARTIST-API-CONTRACT.md` for the proposed route contract, role boundaries, release state machine, and required security tests. These documents are implementation requirements, not active APIs. Migration 0002 only creates the schema; it does not activate authentication.
-
-The current application continues to use R2 as its audio source. This migration does not move or delete any audio files and does not change the existing upload/playback API.
+The current application continues to use R2 as its audio source. These migrations do not move or delete audio files and do not change the existing upload/playback API.
 
 ## Local migration checks
 
