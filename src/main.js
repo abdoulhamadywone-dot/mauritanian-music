@@ -26,13 +26,13 @@ function trackCard(track, index) {
     </div>`;
   return `
     <article class="track-card">
-      ${isUploaded ? `<a class="cover-link" href="${escapeHtml(track.url)}" target="_blank" rel="noopener" aria-label="Écouter ${escapeHtml(track.title)}">${cover}</a>` : cover}
+      ${isUploaded ? `<button class="cover-play-button" type="button" data-play-track="${index}" aria-label="Lire ${escapeHtml(track.title)}">${cover}<span class="cover-play-hint">▶ Écouter</span></button>` : cover}
       <div class="track-info">
         <span class="tag">${escapeHtml(track.tag || (isUploaded ? "Disponible" : "Exemple"))}</span>
         <h3>${escapeHtml(track.title)}</h3>
         <p>${escapeHtml(track.artist)}</p>
         <span class="genre-label">${escapeHtml(track.genre || "Non classé")}</span>
-        ${isUploaded ? `<audio class="track-player" controls preload="none" src="${escapeHtml(track.url)}">Ton navigateur ne prend pas en charge la lecture audio.</audio><a class="track-open-link" href="${escapeHtml(track.url)}" target="_blank" rel="noopener">Ouvrir le morceau ↗</a>` : ""}
+        ${isUploaded ? `<audio class="track-player" controls controlsList="nodownload" preload="none" src="${escapeHtml(track.url)}">Ton navigateur ne prend pas en charge la lecture audio.</audio>` : ""}
       </div>
     </article>
   `;
@@ -127,6 +127,21 @@ function renderHome() {
     button.addEventListener("click", () => {
       state.genre = button.dataset.genre;
       renderHome();
+    });
+  });
+
+  document.querySelectorAll("[data-play-track]").forEach((button) => {
+    button.addEventListener("click", async () => {
+      const player = button.closest(".track-card")?.querySelector("audio.track-player");
+      if (!player) return;
+      document.querySelectorAll("audio.track-player").forEach((other) => {
+        if (other !== player) other.pause();
+      });
+      try {
+        await player.play();
+      } catch (error) {
+        console.warn("La lecture n'a pas pu démarrer.", error);
+      }
     });
   });
 }
