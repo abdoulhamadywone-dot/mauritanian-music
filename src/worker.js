@@ -60,10 +60,21 @@ export default {
     }
 
     if (url.pathname === "/api/health" && request.method === "GET") {
+      let d1Connected = false;
+      if (env.DB) {
+        try {
+          const result = await env.DB.prepare("SELECT 1 AS ok").first();
+          d1Connected = result?.ok === 1;
+        } catch {
+          d1Connected = false;
+        }
+      }
       return json({
         ok: true,
         service: "Mauritanian Music",
-        r2Configured: Boolean(env.MUSIC_STORE)
+        r2Configured: Boolean(env.MUSIC_STORE),
+        d1Configured: Boolean(env.DB),
+        d1Connected
       });
     }
 
