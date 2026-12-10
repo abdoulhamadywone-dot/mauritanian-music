@@ -388,7 +388,8 @@ function toggleShuffle() {
   state.shuffle = !state.shuffle;
   saveStore("mm_shuffle", state.shuffle);
   if (state.currentTrack) {
-    const remaining = state.queue.filter(track => trackId(track) !== trackId(state.currentTrack));
+    const currentIndex = state.queue.findIndex(track => trackId(track) === trackId(state.currentTrack));
+    const remaining = currentIndex >= 0 ? state.queue.slice(currentIndex + 1) : state.queue.filter(track => trackId(track) !== trackId(state.currentTrack));
     state.queue = [state.currentTrack, ...(state.shuffle ? shuffleTracks(remaining) : remaining)];
   }
   renderHome();
