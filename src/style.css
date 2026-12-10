@@ -528,3 +528,9 @@ body{background:#0b0d0c;color:#f6f3eb}
 .mm-catalogue-tools select{padding:8px 10px;border:1px solid #45483e;border-radius:18px;background:#151812;color:#e6dfd0;font-size:10px;cursor:pointer}
 .mm-catalogue-tools select:focus-visible{outline:2px solid #e6b86b;outline-offset:2px}
 @media(max-width:650px){.mm-catalogue-tools{width:100%;justify-content:flex-start;flex-wrap:wrap}.mm-catalogue-tools .mm-result-count{margin-left:auto}}
+
+
+/* Clear active catalogue filters */
+.mm-clear-filters{border:1px solid #555044;border-radius:18px;background:transparent;color:#e7bd78;padding:7px 11px;font-size:10px;cursor:pointer;white-space:nowrap}
+.mm-clear-filters:hover{background:#282319}
+.mm-clear-filters:focus-visible{outline:2px solid #e6b86b;outline-offset:3px}
