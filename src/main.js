@@ -66,10 +66,12 @@ function coverMarkup(track, index, compact = false) {
 }
 function trackCard(track, index) {
   const id = escapeHtml(trackId(track));
-  return `<article class="mm-track-card">
-    <button class="mm-artwork-button" data-play="${id}" aria-label="Lire ${escapeHtml(track.title)}">
+  const isCurrent = state.currentTrack && String(trackId(state.currentTrack)) === String(trackId(track));
+  const playLabel = isCurrent && isPlaying ? "En lecture" : isCurrent ? "Reprendre" : "Lire";
+  return `<article class="mm-track-card ${isCurrent ? "is-current" : ""}">
+    <button class="mm-artwork-button" data-play="${id}" aria-label="${playLabel} ${escapeHtml(track.title)}" aria-current="${isCurrent ? "true" : "false"}">
       ${coverMarkup(track, index)}
-      <span class="mm-play-overlay">▶</span>
+      <span class="mm-play-overlay">${isCurrent && isPlaying ? "Ⅱ" : "▶"}</span>
     </button>
     <div class="mm-track-details">
       <button class="mm-track-title" data-play="${id}">${escapeHtml(track.title)}</button>
@@ -274,7 +276,7 @@ function renderHome() {
           <div class="mm-catalogue-tools"><label for="mm-sort-tracks">Trier par</label><select id="mm-sort-tracks"><option value="recent" ${state.sortBy === "recent" ? "selected" : ""}>Plus récents</option><option value="title" ${state.sortBy === "title" ? "selected" : ""}>Titre A–Z</option><option value="artist" ${state.sortBy === "artist" ? "selected" : ""}>Artiste A–Z</option></select><span class="mm-result-count">${tracks.length} morceau${tracks.length > 1 ? "x" : ""}</span>${state.query || state.genre !== "Tous" || state.language !== "Toutes" ? '<button type="button" class="mm-clear-filters" data-clear-filters>Effacer les filtres ×</button>' : ""}</div>
         </div>
         ${tracks.length ? `<div class="mm-track-list"><div class="mm-list-heading"><span>#</span><span>TITRE</span><span>GENRE / LANGUE</span><span>FAVORI</span><span>PLAYLIST</span></div>${tracks.map((track, index) => `<div class="mm-list-row">
-          <button class="mm-list-play" data-play="${escapeHtml(trackId(track))}">▶</button>
+          <button class="mm-list-play ${state.currentTrack && String(trackId(state.currentTrack)) === String(trackId(track)) ? "is-current" : ""}" data-play="${escapeHtml(trackId(track))}" aria-label="${state.currentTrack && String(trackId(state.currentTrack)) === String(trackId(track)) && isPlaying ? "En lecture" : "Lire"} ${escapeHtml(track.title)}" aria-current="${state.currentTrack && String(trackId(state.currentTrack)) === String(trackId(track)) ? "true" : "false"}">${state.currentTrack && String(trackId(state.currentTrack)) === String(trackId(track)) && isPlaying ? "Ⅱ" : "▶"}</button>
           <div class="mm-list-name"><strong>${escapeHtml(track.title)}</strong><small>${escapeHtml(track.artist || "Artiste mauritanien")}</small><button class="mm-share-track" data-share-track="${escapeHtml(trackId(track))}">Partager ↗</button></div>
           <span class="mm-list-genre">${escapeHtml(track.genre || "Non classé")}${track.language ? ` · ${escapeHtml(track.language)}` : ""}</span>
           <button class="mm-favorite ${isFavorite(track) ? "active" : ""}" data-favorite="${escapeHtml(trackId(track))}" aria-label="${isFavorite(track) ? "Retirer des favoris" : "Ajouter aux favoris"}" aria-pressed="${isFavorite(track) ? "true" : "false"}">${isFavorite(track) ? "♥" : "♡"}</button>
@@ -290,7 +292,7 @@ function renderHome() {
 function renderPlayer() {
   const track = state.currentTrack;
   return `<div class="mm-player-bar">
-    <div class="mm-now-playing">${track ? `<div class="mm-mini-cover">♪</div><div><strong>${escapeHtml(track.title)}</strong><small>${escapeHtml(track.artist)}</small></div><button class="mm-favorite ${isFavorite(track) ? "active" : ""}" data-favorite="${escapeHtml(trackId(track))}">${isFavorite(track) ? "♥" : "♡"}</button>` : `<div class="mm-mini-cover">♫</div><div><strong>Prêt à écouter ?</strong><small>Choisis un morceau du catalogue</small></div>`}</div>
+    <div class="mm-now-playing">${track ? `<div class="mm-mini-cover">♪</div><div><strong>${escapeHtml(track.title)}</strong><small>${escapeHtml(track.artist)}</small></div><button class="mm-favorite ${isFavorite(track) ? "active" : ""}" data-favorite="${escapeHtml(trackId(track))}" aria-label="${isFavorite(track) ? "Retirer des favoris" : "Ajouter aux favoris"}" aria-pressed="${isFavorite(track) ? "true" : "false"}">${isFavorite(track) ? "♥" : "♡"}</button>` : `<div class="mm-mini-cover">♫</div><div><strong>Prêt à écouter ?</strong><small>Choisis un morceau du catalogue</small></div>`}</div>
     <div class="mm-player-controls">
       <div class="mm-player-buttons"><button id="mm-shuffle" class="${state.shuffle ? "active" : ""}" aria-label="Lecture aléatoire" aria-pressed="${state.shuffle ? "true" : "false"}" title="Lecture aléatoire">⤨</button><button id="mm-previous" aria-label="Morceau précédent">|◀</button><button id="mm-play-toggle" aria-label="${isPlaying ? "Mettre en pause" : "Reprendre la lecture"}" aria-pressed="${isPlaying ? "true" : "false"}">${isPlaying ? "Ⅱ" : "▶"}</button><button id="mm-next" aria-label="Morceau suivant">▶|</button><button id="mm-repeat" class="${state.repeatCurrent ? "active" : ""}" aria-label="Répéter ce morceau" aria-pressed="${state.repeatCurrent ? "true" : "false"}" title="Répéter ce morceau">↻</button></div>
       <div class="mm-player-timeline"><span id="mm-current-time">0:00</span><input id="mm-seek" type="range" min="0" max="1000" value="0" aria-label="Position de lecture" ${track ? "" : "disabled"} /><span id="mm-duration">0:00</span></div>
