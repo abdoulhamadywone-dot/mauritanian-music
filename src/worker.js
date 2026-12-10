@@ -83,7 +83,8 @@ export default {
     }
 
     if (url.pathname === "/api/tracks" && request.method === "GET") {
-      const listed = await env.MUSIC_STORE.list({ prefix: "tracks/", limit: 1000 });
+      const cursor = url.searchParams.get("cursor") || undefined;
+      const listed = await env.MUSIC_STORE.list({ prefix: "tracks/", limit: 1000, cursor });
       // R2 list entries do not reliably include custom metadata; read each
       // object's headers so the catalogue can display the title and artist.
       const tracks = await Promise.all(listed.objects.map(async (object) => {
@@ -106,7 +107,7 @@ export default {
           url: "/api/audio/" + object.key.split("/").map(encodeURIComponent).join("/")
         };
       }));
-      return json({ tracks, truncated: listed.truncated });
+      return json({ tracks, truncated: listed.truncated, cursor: listed.truncated ? listed.cursor : null });
     }
 
     if (url.pathname === "/api/upload" && request.method === "POST") {
