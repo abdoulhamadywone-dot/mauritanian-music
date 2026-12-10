@@ -6,12 +6,22 @@
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*"]
+    "run_worker_first": [
+      "/api/*"
+    ]
   },
   "r2_buckets": [
     {
       "binding": "MUSIC_STORE",
       "bucket_name": "mauritanian-music-audio"
+    }
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "Mauritanian Music DB",
+      "database_id": "a57d5ac9-b4fc-4242-9943-dfea614b6ae3",
+      "migrations_dir": "migrations"
     }
   ]
 }
