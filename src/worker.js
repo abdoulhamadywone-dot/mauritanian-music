@@ -87,26 +87,34 @@ export default {
       const listed = await env.MUSIC_STORE.list({ prefix: "tracks/", limit: 1000, cursor });
       // R2 list entries do not reliably include custom metadata; read each
       // object's headers so the catalogue can display the title and artist.
-      const tracks = await Promise.all(listed.objects.map(async (object) => {
-        const stored = await env.MUSIC_STORE.head(object.key);
-        const metadata = stored?.customMetadata || object.customMetadata || {};
-        return {
-          key: object.key,
-          title: metadata.title || object.key.split("/").pop(),
-          artist: metadata.artist || "Artiste mauritanien",
-          genre: metadata.genre || "Non classé",
-          album: metadata.album || "",
-          language: metadata.language || "",
-          artistCity: metadata.artistCity || "",
-          artistBio: metadata.artistBio || "",
-          artistInstagram: metadata.artistInstagram || "",
-          artistYoutube: metadata.artistYoutube || "",
-          contentType: stored?.httpMetadata?.contentType || object.httpMetadata?.contentType || "audio/mpeg",
-          size: object.size,
-          uploaded: object.uploaded,
-          url: "/api/audio/" + object.key.split("/").map(encodeURIComponent).join("/")
-        };
-      }));
+      // Keep metadata lookups bounded: a full 1,000-object R2 page must not
+      // fan out 1,000 simultaneous HEAD requests from a single catalogue call.
+      const tracks = [];
+      const batchSize = 40;
+      for (let offset = 0; offset < listed.objects.length; offset += batchSize) {
+        const batch = listed.objects.slice(offset, offset + batchSize);
+        const resolved = await Promise.all(batch.map(async (object) => {
+          const stored = await env.MUSIC_STORE.head(object.key);
+          const metadata = stored?.customMetadata || object.customMetadata || {};
+          return {
+            key: object.key,
+            title: metadata.title || object.key.split("/").pop(),
+            artist: metadata.artist || "Artiste mauritanien",
+            genre: metadata.genre || "Non classé",
+            album: metadata.album || "",
+            language: metadata.language || "",
+            artistCity: metadata.artistCity || "",
+            artistBio: metadata.artistBio || "",
+            artistInstagram: metadata.artistInstagram || "",
+            artistYoutube: metadata.artistYoutube || "",
+            contentType: stored?.httpMetadata?.contentType || object.httpMetadata?.contentType || "audio/mpeg",
+            size: object.size,
+            uploaded: object.uploaded,
+            url: "/api/audio/" + object.key.split("/").map(encodeURIComponent).join("/")
+          };
+        }));
+        tracks.push(...resolved);
+      }
       return json({ tracks, truncated: listed.truncated, cursor: listed.truncated ? listed.cursor : null });
     }
 
