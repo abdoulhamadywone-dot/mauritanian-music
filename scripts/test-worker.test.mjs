@@ -20,7 +20,10 @@ function makeR2Object(key, bytes, customMetadata = {}, contentType = "audio/mpeg
 
 function makeEnv(initial = []) {
   const objects = new Map(initial.map(object => [object.key, object]));
+  let activeHeadRequests = 0;
+  let maxConcurrentHeadRequests = 0;
   const store = {
+    get maxConcurrentHeadRequests() { return maxConcurrentHeadRequests; },
     async list({ prefix = "", limit = 1000, cursor } = {}) {
       const all = [...objects.values()].filter(object => object.key.startsWith(prefix)).sort((a, b) => a.key.localeCompare(b.key));
       const offset = cursor ? Number(cursor) : 0;
@@ -29,7 +32,11 @@ function makeEnv(initial = []) {
       return { objects: page, truncated, cursor: truncated ? String(offset + page.length) : undefined };
     },
     async head(key) {
+      activeHeadRequests += 1;
+      maxConcurrentHeadRequests = Math.max(maxConcurrentHeadRequests, activeHeadRequests);
+      await Promise.resolve();
       const object = objects.get(key);
+      activeHeadRequests -= 1;
       if (!object) return null;
       return makeR2Object(object.key, object.data, object.customMetadata, object.httpMetadata.contentType);
     },
@@ -207,4 +214,6 @@ test("catalogue pagination exposes a continuation cursor without losing tracks",
   assert.equal(second.tracks.length, 1);
   assert.equal(second.truncated, false);
   assert.equal(second.tracks[0].title, "Track 1000");
+  assert.ok(env.MUSIC_STORE.maxConcurrentHeadRequests <= 40);
+  assert.ok(env.MUSIC_STORE.maxConcurrentHeadRequests > 1);
 });
