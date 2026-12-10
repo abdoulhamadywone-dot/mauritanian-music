@@ -317,8 +317,8 @@ function renderPlayer() {
   return `<div class="mm-player-bar">
     <div class="mm-now-playing">${track ? `<div class="mm-mini-cover">♪</div><div><strong>${escapeHtml(track.title)}</strong><small>${escapeHtml(track.artist)}</small></div><button class="mm-favorite ${isFavorite(track) ? "active" : ""}" data-favorite="${escapeHtml(trackId(track))}" aria-label="${isFavorite(track) ? "Retirer des favoris" : "Ajouter aux favoris"}" aria-pressed="${isFavorite(track) ? "true" : "false"}">${isFavorite(track) ? "♥" : "♡"}</button>` : `<div class="mm-mini-cover">♫</div><div><strong>Prêt à écouter ?</strong><small>Choisis un morceau du catalogue</small></div>`}</div>
     <div class="mm-player-controls">
-      <div class="mm-player-buttons"><button id="mm-shuffle" class="${state.shuffle ? "active" : ""}" aria-label="Lecture aléatoire" aria-pressed="${state.shuffle ? "true" : "false"}" title="Lecture aléatoire">⤨</button><button id="mm-previous" aria-label="Morceau précédent">|◀</button><button id="mm-play-toggle" aria-label="${isPlaying ? "Mettre en pause" : "Reprendre la lecture"}" aria-pressed="${isPlaying ? "true" : "false"}">${isPlaying ? "Ⅱ" : "▶"}</button><button id="mm-next" aria-label="Morceau suivant">▶|</button><button id="mm-repeat" class="${state.repeatCurrent ? "active" : ""}" aria-label="Répéter ce morceau" aria-pressed="${state.repeatCurrent ? "true" : "false"}" title="Répéter ce morceau">↻</button></div>
-      <div class="mm-player-timeline"><span id="mm-current-time">0:00</span><input id="mm-seek" type="range" min="0" max="1000" value="0" aria-label="Position de lecture" ${track ? "" : "disabled"} /><span id="mm-duration">0:00</span></div>
+      <div class="mm-player-buttons"><button id="mm-shuffle" class="${state.shuffle ? "active" : ""}" aria-label="Lecture aléatoire" aria-pressed="${state.shuffle ? "true" : "false"}" title="Lecture aléatoire">⤨</button><button id="mm-previous" aria-label="Morceau précédent" aria-keyshortcuts="P" title="Précédent (P)">|◀</button><button id="mm-play-toggle" aria-label="${isPlaying ? "Mettre en pause" : "Reprendre la lecture"}" aria-pressed="${isPlaying ? "true" : "false"}" aria-keyshortcuts="Space" title="Lecture / pause (Espace)">${isPlaying ? "Ⅱ" : "▶"}</button><button id="mm-next" aria-label="Morceau suivant" aria-keyshortcuts="N" title="Suivant (N)">▶|</button><button id="mm-repeat" class="${state.repeatCurrent ? "active" : ""}" aria-label="Répéter ce morceau" aria-pressed="${state.repeatCurrent ? "true" : "false"}" title="Répéter ce morceau">↻</button></div>
+      <div class="mm-player-timeline"><span id="mm-current-time">0:00</span><input id="mm-seek" type="range" min="0" max="1000" value="0" aria-label="Position de lecture" aria-keyshortcuts="ArrowLeft ArrowRight" ${track ? "" : "disabled"} /><span id="mm-duration">0:00</span></div>
     </div>
     <div class="mm-player-volume"><span>♫</span><input id="mm-volume" type="range" min="0" max="1" step="0.01" value="${audio.volume}" aria-label="Volume" /></div>
   </div>`;
@@ -567,6 +567,25 @@ function updatePlayerTimeline() {
   seek.value = total > 0 ? String(Math.round((audio.currentTime / total) * 1000)) : "0";
   seek.disabled = !state.currentTrack || total <= 0;
 }
+document.addEventListener("keydown", event => {
+  if (event.altKey || event.ctrlKey || event.metaKey) return;
+  const target = event.target;
+  if (target?.isContentEditable || ["INPUT", "TEXTAREA", "SELECT", "BUTTON", "A"].includes(target?.tagName)) return;
+  if (event.code === "Space" && state.currentTrack) {
+    event.preventDefault();
+    togglePlayback();
+  } else if ((event.code === "ArrowLeft" || event.code === "ArrowRight") && state.currentTrack && Number.isFinite(audio.duration)) {
+    event.preventDefault();
+    const direction = event.code === "ArrowRight" ? 1 : -1;
+    audio.currentTime = Math.max(0, Math.min(audio.duration, audio.currentTime + direction * 5));
+    updatePlayerTimeline();
+  } else if (event.code === "KeyN") {
+    playNext();
+  } else if (event.code === "KeyP") {
+    playPrevious();
+  }
+});
+
 audio.addEventListener("timeupdate", updatePlayerTimeline);
 audio.addEventListener("loadedmetadata", updatePlayerTimeline);
 audio.addEventListener("durationchange", updatePlayerTimeline);
