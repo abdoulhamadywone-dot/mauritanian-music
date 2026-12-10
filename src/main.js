@@ -201,6 +201,23 @@ function renderHome() {
     </div>` : '<div class="mm-empty"><h3>Aucun artiste publié pour le moment.</h3><p>Les profils apparaîtront ici après la publication des premiers morceaux.</p></div>'}
   </section>`;
   const featured = all.slice(0, 4);
+  const listeningSignals = [...state.favorites, ...state.recentlyPlayed]
+    .map(id => all.find(track => String(trackId(track)) === String(id)))
+    .filter(Boolean);
+  const preferredGenres = new Set(listeningSignals.map(track => track.genre).filter(Boolean));
+  const preferredLanguages = new Set(listeningSignals.map(track => track.language).filter(Boolean));
+  const recommendationPool = all.filter(track => !state.recentlyPlayed.includes(trackId(track)));
+  const recommendedTracks = recommendationPool.map(track => {
+    const artist = (track.artist || "Artiste mauritanien").trim();
+    let score = 0;
+    if (state.followedArtists.includes(artist)) score += 5;
+    if (isFavorite(track)) score -= 3;
+    if (track.genre && preferredGenres.has(track.genre)) score += 3;
+    if (track.language && preferredLanguages.has(track.language)) score += 2;
+    if (listeningSignals.some(item => (item.artist || "").trim() === artist)) score += 1;
+    return { track, score };
+  }).sort((a, b) => b.score - a.score || String(a.track.title).localeCompare(String(b.track.title)))
+    .slice(0, 4).map(item => item.track);
   const recentTracks = state.recentlyPlayed.map(id => all.find(track => String(trackId(track)) === String(id))).filter(Boolean).slice(0, 4);
   app.innerHTML = `<div class="mm-app">
     ${renderNav()}
@@ -226,6 +243,10 @@ function renderHome() {
       ${state.page === "accueil" && recentTracks.length ? `<section class="mm-section mm-recent-section">
         <div class="mm-section-head"><div><p class="mm-kicker">REPRENDRE L'ÉCOUTE</p><h2>Écoutés récemment</h2></div></div>
         <div class="mm-featured-grid">${recentTracks.map(trackCard).join("")}</div>
+      </section>` : ""}
+      ${state.page === "accueil" && recommendedTracks.length ? `<section class="mm-section mm-recommendation-section">
+        <div class="mm-section-head"><div><p class="mm-kicker">SÉLECTION PERSONNELLE</p><h2>Pour toi</h2><p class="mm-section-intro">Des morceaux choisis à partir de tes favoris, de tes écoutes et des artistes que tu suis.</p></div></div>
+        <div class="mm-featured-grid">${recommendedTracks.map(trackCard).join("")}</div>
       </section>` : ""}
       ${state.page === "artistes" ? `<section class="mm-section mm-artists-section">
         <div class="mm-section-head"><div><p class="mm-kicker">LA SCÈNE LOCALE</p><h2>Les artistes</h2><p class="mm-section-intro">Découvre les artistes représentés par les morceaux déjà publiés sur la plateforme.</p></div><button class="mm-follow-artist" data-page="artistes-suivis">♫ Mes artistes suivis (${state.followedArtists.length})</button></div>
