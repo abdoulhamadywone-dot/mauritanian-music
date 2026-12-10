@@ -157,7 +157,10 @@ function renderHome() {
     intro = "Les morceaux déjà publiés dans le catalogue de cet artiste.";
   } else if (state.page === "playlist") {
     const playlist = state.playlists.find(item => item.id === state.selectedPlaylistId);
-    tracks = playlist ? tracks.filter(track => (playlist.trackIds || []).includes(trackId(track))) : [];
+    const visibleIds = new Set(tracks.map(trackId).map(String));
+    tracks = playlist ? (playlist.trackIds || [])
+      .map(id => all.find(track => String(trackId(track)) === String(id)))
+      .filter(track => track && visibleIds.has(String(trackId(track)))) : [];
     title = playlist?.name || "Ma playlist";
     intro = `${tracks.length} morceau${tracks.length > 1 ? "x" : ""} dans cette playlist, enregistrée sur cet appareil.`;
   } else if (state.page === "artiste") {
@@ -399,7 +402,12 @@ function bindHomeEvents() {
 function queueForCurrentPage() {
   if (state.page === "playlist") {
     const playlist = state.playlists.find(item => item.id === state.selectedPlaylistId);
-    return state.tracks.filter(track => (playlist?.trackIds || []).includes(trackId(track)));
+    return (playlist?.trackIds || [])
+      .map(id => state.tracks.find(track => String(trackId(track)) === String(id)))
+      .filter(Boolean);
+  }
+  if (state.page === "artistes-suivis") {
+    return state.tracks.filter(track => state.followedArtists.includes((track.artist || "Artiste mauritanien").trim()));
   }
   if (state.page === "artiste") return state.tracks.filter(track => (track.artist || "Artiste mauritanien") === state.artistName);
   if (state.page === "studio") return state.tracks.filter(track => (track.artist || "Artiste mauritanien").trim() === state.studioArtistName);
