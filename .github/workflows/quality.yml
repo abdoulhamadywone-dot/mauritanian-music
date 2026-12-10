@@ -35,5 +35,7 @@ jobs:
           node-version: "22"
       - name: Install dependencies
         run: npm install
+      - name: Check Worker JavaScript syntax
+        run: node --check src/worker.js
       - name: Build production assets
         run: npm run build
