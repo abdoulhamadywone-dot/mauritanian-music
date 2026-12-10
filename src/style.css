@@ -502,3 +502,17 @@ body{background:#0b0d0c;color:#f6f3eb}
   outline:2px solid #e6b86b;
   outline-offset:3px;
 }
+
+
+/* Shareable music links */
+.mm-share-track{
+  justify-self:start;
+  padding:2px 0;
+  border:0;
+  background:transparent;
+  color:#b99a68;
+  font-size:9px;
+  cursor:pointer;
+}
+.mm-share-track:hover{color:#f0c47b;text-decoration:underline}
+.mm-share-track:focus-visible{outline:2px solid #e6b86b;outline-offset:3px}
