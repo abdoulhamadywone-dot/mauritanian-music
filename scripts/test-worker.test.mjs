@@ -21,9 +21,12 @@ function makeR2Object(key, bytes, customMetadata = {}, contentType = "audio/mpeg
 function makeEnv(initial = []) {
   const objects = new Map(initial.map(object => [object.key, object]));
   const store = {
-    async list({ prefix = "", limit = 1000 } = {}) {
-      const all = [...objects.values()].filter(object => object.key.startsWith(prefix));
-      return { objects: all.slice(0, limit), truncated: all.length > limit };
+    async list({ prefix = "", limit = 1000, cursor } = {}) {
+      const all = [...objects.values()].filter(object => object.key.startsWith(prefix)).sort((a, b) => a.key.localeCompare(b.key));
+      const offset = cursor ? Number(cursor) : 0;
+      const page = all.slice(offset, offset + limit);
+      const truncated = offset + page.length < all.length;
+      return { objects: page, truncated, cursor: truncated ? String(offset + page.length) : undefined };
     },
     async head(key) {
       const object = objects.get(key);
@@ -186,4 +189,22 @@ test("unknown API paths return a JSON 404", async () => {
   const response = await call(makeEnv(), "/api/not-a-route");
   assert.equal(response.status, 404);
   assert.ok((await response.json()).error);
+});
+
+
+test("catalogue pagination exposes a continuation cursor without losing tracks", async () => {
+  const objects = Array.from({ length: 1001 }, (_, index) =>
+    makeR2Object("tracks/" + String(index).padStart(4, "0") + ".mp3", [index % 255], {
+      title: "Track " + index, artist: "Artist"
+    })
+  );
+  const env = makeEnv(objects);
+  const first = await (await call(env, "/api/tracks")).json();
+  assert.equal(first.tracks.length, 1000);
+  assert.equal(first.truncated, true);
+  assert.ok(first.cursor);
+  const second = await (await call(env, "/api/tracks?cursor=" + encodeURIComponent(first.cursor))).json();
+  assert.equal(second.tracks.length, 1);
+  assert.equal(second.truncated, false);
+  assert.equal(second.tracks[0].title, "Track 1000");
 });
