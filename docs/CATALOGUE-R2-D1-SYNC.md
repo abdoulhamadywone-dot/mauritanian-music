@@ -4,7 +4,7 @@
 
 The live catalogue is currently read from Cloudflare R2 object listings and each object's custom metadata. The audio bytes live in the `mauritanian-music-audio` bucket. The Worker routes `GET /api/tracks`, `POST /api/upload`, and `GET/HEAD /api/audio/:key` use this R2 model.
 
-D1 migrations 0001–0003 prepare relational tables, but D1 is not bound and is not the live catalogue. Do not switch public reads to D1 until an explicit, tested cutover is complete.
+The development-branch Wrangler configuration declares D1 as binding `DB`, and the Worker health route can test the binding. However, the remote migrations have not yet been applied and the live public catalogue still reads from R2. Do not switch public reads to D1 until an explicit, tested cutover is complete.
 
 ## Required mapping
 
@@ -24,8 +24,8 @@ The current R2 metadata has artist and album names, not stable artist or album I
 
 ## Safe import requirements
 
-1. Create and bind the intended D1 database as `DB`; do not point test scripts at production by default.
-2. Apply migrations 0001, 0002, and 0003 in order, exactly once.
+1. Use the intended D1 database bound as `DB`; do not point test scripts at production by default.
+2. Apply migrations 0001, 0002, and 0003 in order, exactly once, using the guarded manual GitHub Actions workflow after the development PR is merged and the Cloudflare secrets are configured.
 3. Build a dry-run importer that paginates through the full R2 listing, reads custom metadata, and reports totals, missing metadata, duplicate normalized names, invalid values, and proposed artist/album mappings.
 4. Require an explicit confirmation before writing imported records.
 5. Use deterministic IDs or a durable mapping table so rerunning the importer is idempotent.
@@ -47,4 +47,4 @@ The current R2 metadata has artist and album names, not stable artist or album I
 
 ## Explicit non-goals
 
-This plan does not activate D1, create accounts, change the live Worker, migrate audio bytes, or deploy any code. It is a safety and implementation contract for a later, separately tested migration.
+The current D1 binding is configuration only. This plan does not yet import the R2 catalogue, activate account routes, change the public catalogue source, migrate audio bytes, or deploy any code. It is a safety and implementation contract for the later, separately tested catalogue cutover.
