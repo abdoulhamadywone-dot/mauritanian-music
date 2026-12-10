@@ -26,7 +26,8 @@ const app = document.querySelector("#app");
 const audio = new Audio();
 audio.preload = "none";
 let isPlaying = false;
-audio.volume = 0.8;
+const storedVolume = Number(readStore("mm_volume", 0.8));
+audio.volume = Number.isFinite(storedVolume) ? Math.min(1, Math.max(0, storedVolume)) : 0.8;
 
 function formatTime(seconds) {
   if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
@@ -389,7 +390,10 @@ function bindHomeEvents() {
   document.querySelector("#mm-seek")?.addEventListener("input", event => {
     if (Number.isFinite(audio.duration) && audio.duration > 0) audio.currentTime = (Number(event.target.value) / 1000) * audio.duration;
   });
-  document.querySelector("#mm-volume")?.addEventListener("input", event => { audio.volume = Math.min(1, Math.max(0, Number(event.target.value))); });
+  document.querySelector("#mm-volume")?.addEventListener("input", event => {
+    audio.volume = Math.min(1, Math.max(0, Number(event.target.value)));
+    saveStore("mm_volume", audio.volume);
+  });
   updatePlayerTimeline();
 }
 function queueForCurrentPage() {
