@@ -35,3 +35,19 @@ python3 scripts/test-migrations.py
 ```
 
 This validates that all three migrations apply in order, expected tables exist, representative valid records can be inserted, invalid role/release/track values are rejected, non-empty ISRC values are unique, and artist deletion cascades to albums. This local check does not apply migrations to Cloudflare D1.
+
+## Remote migration workflow
+
+For this repository, remote migrations are intentionally run through the guarded GitHub Actions workflow `.github/workflows/d1-migrations.yml`, not by pasting SQL into the dashboard console.
+
+After this PR has been reviewed and merged to `main`:
+
+1. Add GitHub Actions repository secrets named `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+2. The API token should be scoped to the intended Cloudflare account and grant D1 Edit permission only for this migration task.
+3. Open Actions → Apply D1 migrations → Run workflow on `main`.
+4. Enter the exact configured database ID when prompted. The workflow rejects a mismatch.
+5. Review the pending migration list and execution result. Wrangler records applied migrations in `d1_migrations` and captures a backup after applying.
+
+The workflow is manual-only, restricted to `main`, serialized to prevent overlapping runs, and does not deploy the Worker. Do not run it until the database ID, account ID, and API token have been verified. Never put API tokens in source files, SQL, or chat.
+
+The workflow applies only the numbered SQL migrations in `migrations/`. It does not import the existing R2 catalogue, activate account routes, or change audio objects.
