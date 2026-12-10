@@ -22,6 +22,14 @@ const app = document.querySelector("#app");
 const audio = new Audio();
 audio.preload = "none";
 let isPlaying = false;
+audio.volume = 0.8;
+
+function formatTime(seconds) {
+  if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
+  const minutes = Math.floor(seconds / 60);
+  const remainder = Math.floor(seconds % 60);
+  return minutes + ":" + String(remainder).padStart(2, "0");
+}
 
 function readStore(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key) || "null") ?? fallback; }
@@ -249,8 +257,11 @@ function renderPlayer() {
   const track = state.currentTrack;
   return `<div class="mm-player-bar">
     <div class="mm-now-playing">${track ? `<div class="mm-mini-cover">♪</div><div><strong>${escapeHtml(track.title)}</strong><small>${escapeHtml(track.artist)}</small></div><button class="mm-favorite ${isFavorite(track) ? "active" : ""}" data-favorite="${escapeHtml(trackId(track))}">${isFavorite(track) ? "♥" : "♡"}</button>` : `<div class="mm-mini-cover">♫</div><div><strong>Prêt à écouter ?</strong><small>Choisis un morceau du catalogue</small></div>`}</div>
-    <div class="mm-player-controls"><div class="mm-player-buttons"><button id="mm-previous" aria-label="Morceau précédent">|◀</button><button id="mm-play-toggle" aria-label="${isPlaying ? "Pause" : "Lecture"}">${isPlaying ? "Ⅱ" : "▶"}</button><button id="mm-next" aria-label="Morceau suivant">▶|</button></div><div class="mm-player-caption">${track ? escapeHtml(track.title) : "Mauritanian Music"}</div></div>
-    <div class="mm-player-volume"><span>♫</span><div class="mm-volume-line"></div></div>
+    <div class="mm-player-controls">
+      <div class="mm-player-buttons"><button id="mm-previous" aria-label="Morceau précédent">|◀</button><button id="mm-play-toggle" aria-label="${isPlaying ? "Pause" : "Lecture"}">${isPlaying ? "Ⅱ" : "▶"}</button><button id="mm-next" aria-label="Morceau suivant">▶|</button></div>
+      <div class="mm-player-timeline"><span id="mm-current-time">0:00</span><input id="mm-seek" type="range" min="0" max="1000" value="0" aria-label="Position de lecture" ${track ? "" : "disabled"} /><span id="mm-duration">0:00</span></div>
+    </div>
+    <div class="mm-player-volume"><span>♫</span><input id="mm-volume" type="range" min="0" max="1" step="0.01" value="${audio.volume}" aria-label="Volume" /></div>
   </div>`;
 }
 function bindHomeEvents() {
@@ -310,6 +321,11 @@ function bindHomeEvents() {
     next?.setSelectionRange(pos, pos);
   });
   document.querySelector("#mm-play-toggle")?.addEventListener("click", togglePlayback);
+  document.querySelector("#mm-seek")?.addEventListener("input", event => {
+    if (Number.isFinite(audio.duration) && audio.duration > 0) audio.currentTime = (Number(event.target.value) / 1000) * audio.duration;
+  });
+  document.querySelector("#mm-volume")?.addEventListener("input", event => { audio.volume = Math.min(1, Math.max(0, Number(event.target.value))); });
+  updatePlayerTimeline();
 }
 function queueForCurrentPage() {
   if (state.page === "playlist") {
@@ -413,6 +429,20 @@ function addTrackToPlaylist(id) {
   state.page = "playlist";
   renderHome();
 }
+function updatePlayerTimeline() {
+  const seek = document.querySelector("#mm-seek");
+  const current = document.querySelector("#mm-current-time");
+  const duration = document.querySelector("#mm-duration");
+  if (!seek || !current || !duration) return;
+  const total = Number.isFinite(audio.duration) ? audio.duration : 0;
+  current.textContent = formatTime(audio.currentTime);
+  duration.textContent = formatTime(total);
+  seek.value = total > 0 ? String(Math.round((audio.currentTime / total) * 1000)) : "0";
+  seek.disabled = !state.currentTrack || total <= 0;
+}
+audio.addEventListener("timeupdate", updatePlayerTimeline);
+audio.addEventListener("loadedmetadata", updatePlayerTimeline);
+audio.addEventListener("durationchange", updatePlayerTimeline);
 audio.addEventListener("ended", () => {
   isPlaying = false;
   playNext();
