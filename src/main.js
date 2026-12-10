@@ -4,6 +4,7 @@ const state = {
   query: "",
   genre: "Tous",
   language: "Toutes",
+  sortBy: "recent",
   page: "accueil",
   artistName: "",
   albumName: "",
@@ -178,6 +179,13 @@ function renderHome() {
     title = "Résultats de recherche";
     intro = `Résultats pour « ${escapeHtml(state.query)} ».`;
   }
+  tracks = [...tracks].sort((a, b) => {
+    if (state.sortBy === "title") return String(a.title || "").localeCompare(String(b.title || ""), "fr", { sensitivity: "base" });
+    if (state.sortBy === "artist") return String(a.artist || "").localeCompare(String(b.artist || ""), "fr", { sensitivity: "base" });
+    const dateA = Date.parse(a.uploaded || a.createdAt || "") || 0;
+    const dateB = Date.parse(b.uploaded || b.createdAt || "") || 0;
+    return dateB - dateA;
+  });
   const genres = ["Tous", ...new Set(all.map(t => t.genre).filter(Boolean))];
   const languages = ["Toutes", ...new Set(all.map(t => t.language).filter(Boolean))];
   const artistGroups = artistNames.map(name => ({ name, count: all.filter(t => (t.artist || "Artiste mauritanien").trim() === name).length }));
@@ -261,7 +269,7 @@ function renderHome() {
             <div class="mm-genre-chips">${genres.map(g => `<button class="${state.genre === g ? "selected" : ""}" data-genre="${escapeHtml(g)}">${escapeHtml(g)}</button>`).join("")}</div>
             <div class="mm-genre-chips mm-language-chips">${languages.map(language => `<button class="${state.language === language ? "selected" : ""}" data-language="${escapeHtml(language)}">${escapeHtml(language)}</button>`).join("")}</div>
           </div>
-          <span class="mm-result-count">${tracks.length} morceau${tracks.length > 1 ? "x" : ""}</span>
+          <div class="mm-catalogue-tools"><label for="mm-sort-tracks">Trier par</label><select id="mm-sort-tracks"><option value="recent" ${state.sortBy === "recent" ? "selected" : ""}>Plus récents</option><option value="title" ${state.sortBy === "title" ? "selected" : ""}>Titre A–Z</option><option value="artist" ${state.sortBy === "artist" ? "selected" : ""}>Artiste A–Z</option></select><span class="mm-result-count">${tracks.length} morceau${tracks.length > 1 ? "x" : ""}</span></div>
         </div>
         ${tracks.length ? `<div class="mm-track-list"><div class="mm-list-heading"><span>#</span><span>TITRE</span><span>GENRE / LANGUE</span><span>FAVORI</span><span>PLAYLIST</span></div>${tracks.map((track, index) => `<div class="mm-list-row">
           <button class="mm-list-play" data-play="${escapeHtml(trackId(track))}">▶</button>
@@ -328,6 +336,7 @@ function bindHomeEvents() {
   }));
   document.querySelectorAll("[data-genre]").forEach(button => button.addEventListener("click", () => { state.genre = button.dataset.genre; renderHome(); }));
   document.querySelectorAll("[data-language]").forEach(button => button.addEventListener("click", () => { state.language = button.dataset.language; renderHome(); }));
+  document.querySelector("#mm-sort-tracks")?.addEventListener("change", event => { state.sortBy = event.target.value; renderHome(); });
   document.querySelectorAll("[data-play]").forEach(button => button.addEventListener("click", () => playTrack(button.dataset.play)));
   document.querySelectorAll("[data-favorite]").forEach(button => button.addEventListener("click", () => toggleFavorite(button.dataset.favorite)));
   document.querySelectorAll("[data-create-playlist]").forEach(button => button.addEventListener("click", createPlaylist));
