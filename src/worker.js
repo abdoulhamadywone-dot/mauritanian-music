@@ -17,6 +17,16 @@ function safeKey(key) {
   return key.startsWith("tracks/") && !key.includes("..") && !key.startsWith("/");
 }
 
+function validOptionalHttpsUrl(value) {
+  if (!value) return true;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && Boolean(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
 function extensionFor(type) {
   return ({
     "audio/mpeg": "mp3",
@@ -147,6 +157,9 @@ export default {
       const artistYoutube = (request.headers.get("X-Artist-YouTube") || "").trim().slice(0, 300);
       if (!title || !artist) {
         return json({ error: "Le titre et le nom de l'artiste sont obligatoires." }, 400);
+      }
+      if (!validOptionalHttpsUrl(artistInstagram) || !validOptionalHttpsUrl(artistYoutube)) {
+        return json({ error: "Les liens Instagram et YouTube doivent utiliser une adresse HTTPS valide." }, 400);
       }
 
       const key = `tracks/${crypto.randomUUID()}.${extensionFor(contentType)}`;
