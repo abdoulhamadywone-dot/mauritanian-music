@@ -181,6 +181,24 @@ test("upload rejects unsafe public artist profile links", async () => {
   assert.equal(env.MUSIC_STORE.objects.size, 0);
 });
 
+test("upload rejects links to unrelated domains in social fields", async () => {
+  const env = makeEnv();
+  const response = await call(env, "/api/upload", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer test-upload-token",
+      "Content-Type": "audio/mpeg",
+      "Content-Length": "3",
+      "X-Track-Title": "Test Track",
+      "X-Track-Artist": "Test Artist",
+      "X-Artist-Instagram": "https://example.com/fake-instagram"
+    },
+    body: new Uint8Array([1, 2, 3])
+  });
+  assert.equal(response.status, 400);
+  assert.equal(env.MUSIC_STORE.objects.size, 0);
+});
+
 test("upload accepts secure HTTPS artist profile links", async () => {
   const env = makeEnv();
   const response = await call(env, "/api/upload", {
