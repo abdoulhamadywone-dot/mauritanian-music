@@ -516,3 +516,8 @@ body{background:#0b0d0c;color:#f6f3eb}
 }
 .mm-share-track:hover{color:#f0c47b;text-decoration:underline}
 .mm-share-track:focus-visible{outline:2px solid #e6b86b;outline-offset:3px}
+
+
+/* Personal discovery recommendations */
+.mm-recommendation-section{border-top:1px solid #292d25}
+.mm-recommendation-section .mm-section-intro{max-width:620px}
