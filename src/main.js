@@ -51,7 +51,7 @@ function trackId(track) { return track.key || track.id || track.title; }
 function isFavorite(track) { return state.favorites.includes(trackId(track)); }
 function visibleTracks() {
   return state.tracks.filter(track => {
-    const text = `${track.title} ${track.artist} ${track.genre} ${track.language || ""}`.toLowerCase();
+    const text = `${track.title} ${track.artist} ${track.album || ""} ${track.genre} ${track.language || ""} ${track.artistCity || ""} ${track.artistBio || ""}`.toLocaleLowerCase();
     return text.includes(state.query.toLowerCase()) &&
       (state.genre === "Tous" || track.genre === state.genre) &&
       (state.language === "Toutes" || (track.language || "") === state.language);
