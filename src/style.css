@@ -534,3 +534,13 @@ body{background:#0b0d0c;color:#f6f3eb}
 .mm-clear-filters{border:1px solid #555044;border-radius:18px;background:transparent;color:#e7bd78;padding:7px 11px;font-size:10px;cursor:pointer;white-space:nowrap}
 .mm-clear-filters:hover{background:#282319}
 .mm-clear-filters:focus-visible{outline:2px solid #e6b86b;outline-offset:3px}
+
+
+/* Clear, recoverable catalogue connection state */
+.mm-catalogue-error{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:18px 0;padding:15px 17px;border:1px solid #80533e;border-radius:10px;background:#261b16;color:#f1d2b8}
+.mm-catalogue-error strong{font-size:12px}
+.mm-catalogue-error p{margin:5px 0 0;color:#c7a995;font-size:11px;line-height:1.5}
+.mm-catalogue-error button{flex:none;padding:9px 13px;border:1px solid #b8874a;border-radius:20px;background:transparent;color:#e6b86b;font-size:10px;cursor:pointer}
+.mm-catalogue-error button:disabled{opacity:.6;cursor:wait}
+.mm-catalogue-error button:focus-visible{outline:2px solid #e6b86b;outline-offset:3px}
+@media(max-width:520px){.mm-catalogue-error{align-items:flex-start;flex-direction:column}}
