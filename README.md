@@ -7,10 +7,15 @@ Mauritanian Music est une plateforme de streaming pensée pour mettre en avant l
 ## Fonctionnalités disponibles
 
 - Catalogue public alimenté par les morceaux publiés dans Cloudflare R2, avec pagination pour les catalogues dépassant 1 000 titres.
-- Lecture audio intégrée avec lecture en continu, commandes du lecteur et prise en charge des requêtes HTTP Range.
-- Recherche et filtres par genre et langue.
+- Lecture audio intégrée avec lecture en continu, commandes du lecteur, lecture aléatoire, répétition d'un morceau et prise en charge des requêtes HTTP Range. Raccourcis clavier : Espace pour lecture/pause, flèches gauche/droite pour avancer ou reculer de 5 secondes, N/P pour changer de morceau.
+- Identification visuelle et accessible du morceau en cours de lecture dans les cartes et la liste du catalogue.
+- Playlists locales avec création, renommage, suppression et retrait de morceaux.
+- Partage d'un morceau avec un lien direct qui ouvre sa fiche dans le lecteur de la plateforme.
+- Recherche, filtres accessibles par genre et langue avec état de sélection annoncé, réinitialisation rapide des filtres, et tri du catalogue par nouveautés, titre ou artiste. La recherche couvre aussi les albums, la ville et la biographie des artistes.
+- Message de récupération avec bouton de nouvelle tentative lorsque le catalogue ne peut pas être chargé.
+- États vides adaptés aux favoris, playlists, artistes suivis, albums et résultats filtrés, avec raccourcis vers la bonne section.
 - Pages artistes avec ville, biographie, réseaux sociaux, morceaux et albums renseignés dans les métadonnées.
-- Bibliothèque personnelle sur l'appareil : favoris, playlists, historique récent et artistes suivis.
+- Bibliothèque personnelle sur l'appareil : favoris, playlists, historique récent et artistes suivis. Le volume du lecteur est également mémorisé sur l'appareil.
 - Interface responsive avec navigation adaptée aux téléphones.
 - Espace Studio Artiste en aperçu en lecture seule, construit à partir du catalogue réel.
 - Installation possible comme application web progressive (PWA). Le mode hors ligne conserve uniquement l'enveloppe de l'application ; l'écoute et le catalogue nécessitent une connexion.

@@ -4,25 +4,30 @@ const state = {
   query: "",
   genre: "Tous",
   language: "Toutes",
+  sortBy: "recent",
   page: "accueil",
   artistName: "",
   albumName: "",
   studioArtistName: "",
   selectedPlaylistId: "",
   tracks: [],
+  catalogueError: false,
   currentTrack: null,
   queue: [],
   favorites: readStore("mm_favorites", []),
   playlists: readStore("mm_playlists", []),
   recentlyPlayed: readStore("mm_recently_played", []),
-  followedArtists: readStore("mm_followed_artists", [])
+  followedArtists: readStore("mm_followed_artists", []),
+  shuffle: readStore("mm_shuffle", false),
+  repeatCurrent: readStore("mm_repeat_current", false)
 };
 
 const app = document.querySelector("#app");
 const audio = new Audio();
 audio.preload = "none";
 let isPlaying = false;
-audio.volume = 0.8;
+const storedVolume = Number(readStore("mm_volume", 0.8));
+audio.volume = Number.isFinite(storedVolume) ? Math.min(1, Math.max(0, storedVolume)) : 0.8;
 
 function formatTime(seconds) {
   if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
@@ -47,7 +52,7 @@ function trackId(track) { return track.key || track.id || track.title; }
 function isFavorite(track) { return state.favorites.includes(trackId(track)); }
 function visibleTracks() {
   return state.tracks.filter(track => {
-    const text = `${track.title} ${track.artist} ${track.genre} ${track.language || ""}`.toLowerCase();
+    const text = `${track.title} ${track.artist} ${track.album || ""} ${track.genre} ${track.language || ""} ${track.artistCity || ""} ${track.artistBio || ""}`.toLocaleLowerCase();
     return text.includes(state.query.toLowerCase()) &&
       (state.genre === "Tous" || track.genre === state.genre) &&
       (state.language === "Toutes" || (track.language || "") === state.language);
@@ -62,14 +67,17 @@ function coverMarkup(track, index, compact = false) {
 }
 function trackCard(track, index) {
   const id = escapeHtml(trackId(track));
-  return `<article class="mm-track-card">
-    <button class="mm-artwork-button" data-play="${id}" aria-label="Lire ${escapeHtml(track.title)}">
+  const isCurrent = state.currentTrack && String(trackId(state.currentTrack)) === String(trackId(track));
+  const playLabel = isCurrent && isPlaying ? "En lecture" : isCurrent ? "Reprendre" : "Lire";
+  return `<article class="mm-track-card ${isCurrent ? "is-current" : ""}">
+    <button class="mm-artwork-button" data-play="${id}" aria-label="${playLabel} ${escapeHtml(track.title)}" aria-current="${isCurrent ? "true" : "false"}">
       ${coverMarkup(track, index)}
-      <span class="mm-play-overlay">▶</span>
+      <span class="mm-play-overlay">${isCurrent && isPlaying ? "Ⅱ" : "▶"}</span>
     </button>
     <div class="mm-track-details">
       <button class="mm-track-title" data-play="${id}">${escapeHtml(track.title)}</button>
       <p>${escapeHtml(track.artist || "Artiste mauritanien")}</p>
+      <button class="mm-share-track" data-share-track="${id}">Partager ↗</button>
       <div class="mm-track-meta"><span>${escapeHtml(track.genre || "Non classé")}${track.language ? ` · ${escapeHtml(track.language)}` : ""}</span>
       <button class="mm-favorite ${isFavorite(track) ? "active" : ""}" data-favorite="${id}" aria-label="${isFavorite(track) ? "Retirer des favoris" : "Ajouter aux favoris"}" aria-pressed="${isFavorite(track) ? "true" : "false"}">${isFavorite(track) ? "♥" : "♡"}</button></div>
     </div>
@@ -175,6 +183,13 @@ function renderHome() {
     title = "Résultats de recherche";
     intro = `Résultats pour « ${escapeHtml(state.query)} ».`;
   }
+  tracks = [...tracks].sort((a, b) => {
+    if (state.sortBy === "title") return String(a.title || "").localeCompare(String(b.title || ""), "fr", { sensitivity: "base" });
+    if (state.sortBy === "artist") return String(a.artist || "").localeCompare(String(b.artist || ""), "fr", { sensitivity: "base" });
+    const dateA = Date.parse(a.uploaded || a.createdAt || "") || 0;
+    const dateB = Date.parse(b.uploaded || b.createdAt || "") || 0;
+    return dateB - dateA;
+  });
   const genres = ["Tous", ...new Set(all.map(t => t.genre).filter(Boolean))];
   const languages = ["Toutes", ...new Set(all.map(t => t.language).filter(Boolean))];
   const artistGroups = artistNames.map(name => ({ name, count: all.filter(t => (t.artist || "Artiste mauritanien").trim() === name).length }));
@@ -198,7 +213,46 @@ function renderHome() {
     </div>` : '<div class="mm-empty"><h3>Aucun artiste publié pour le moment.</h3><p>Les profils apparaîtront ici après la publication des premiers morceaux.</p></div>'}
   </section>`;
   const featured = all.slice(0, 4);
+  const listeningSignals = [...state.favorites, ...state.recentlyPlayed]
+    .map(id => all.find(track => String(trackId(track)) === String(id)))
+    .filter(Boolean);
+  const preferredGenres = new Set(listeningSignals.map(track => track.genre).filter(Boolean));
+  const preferredLanguages = new Set(listeningSignals.map(track => track.language).filter(Boolean));
+  const recommendationPool = all.filter(track => !state.recentlyPlayed.includes(trackId(track)));
+  const recommendedTracks = recommendationPool.map(track => {
+    const artist = (track.artist || "Artiste mauritanien").trim();
+    let score = 0;
+    if (state.followedArtists.includes(artist)) score += 5;
+    if (isFavorite(track)) score -= 3;
+    if (track.genre && preferredGenres.has(track.genre)) score += 3;
+    if (track.language && preferredLanguages.has(track.language)) score += 2;
+    if (listeningSignals.some(item => (item.artist || "").trim() === artist)) score += 1;
+    return { track, score };
+  }).sort((a, b) => b.score - a.score || String(a.track.title).localeCompare(String(b.track.title)))
+    .slice(0, 4).map(item => item.track);
   const recentTracks = state.recentlyPlayed.map(id => all.find(track => String(trackId(track)) === String(id))).filter(Boolean).slice(0, 4);
+  let emptyMessage = "Aucun morceau ne correspond à cette recherche pour le moment.";
+  let emptyAction = "";
+  if (state.page === "bibliotheque") {
+    emptyMessage = "Tes titres favoris apparaîtront ici.";
+    emptyAction = '<button type="button" data-page="explorer">Explorer le catalogue</button>';
+  } else if (state.page === "playlist") {
+    emptyMessage = "Cette playlist est vide. Ajoute des morceaux depuis le catalogue.";
+    emptyAction = '<button type="button" data-page="explorer">Découvrir des morceaux</button>';
+  } else if (state.page === "artistes-suivis") {
+    emptyMessage = "Tu ne suis pas encore d’artiste. Découvre la scène musicale mauritanienne.";
+    emptyAction = '<button type="button" data-page="artistes">Découvrir les artistes</button>';
+  } else if (state.page === "studio") {
+    emptyMessage = "Aucun morceau publié pour cet artiste pour le moment.";
+  } else if (state.page === "artiste") {
+    emptyMessage = "Aucun morceau disponible pour cet artiste pour le moment.";
+  } else if (state.page === "album") {
+    emptyMessage = "Aucun morceau disponible dans cet album pour le moment.";
+  } else if (state.query || state.genre !== "Tous" || state.language !== "Toutes") {
+    emptyMessage = "Aucun résultat. Essaie d’autres mots ou réinitialise les filtres.";
+    emptyAction = '<button type="button" data-clear-filters>Effacer les filtres</button>';
+  }
+  const emptyCatalogueMarkup = `<div class="mm-empty mm-empty-small"><p>${emptyMessage}</p>${emptyAction}</div>`;
   app.innerHTML = `<div class="mm-app">
     ${renderNav()}
     <main class="mm-main">
@@ -207,6 +261,7 @@ function renderHome() {
         <label class="mm-search"><span>⌕</span><input id="mm-search-input" type="search" placeholder="Que veux-tu écouter ?" value="${escapeHtml(state.query)}"></label>
         <button class="mm-admin-pill" data-page="studio">Studio Artiste ↗</button>
       </header>
+      ${state.catalogueError ? `<div class="mm-catalogue-error" role="alert"><div><strong>Connexion au catalogue impossible.</strong><p>Vérifie ta connexion Internet puis réessaie.</p></div><button type="button" data-retry-catalogue>Réessayer</button></div>` : ""}
       ${state.page === "studio" ? studioPanel : ""}
       ${state.page === "accueil" && !state.query ? `<section class="mm-welcome">
         <div><p class="mm-kicker">BIENVENUE SUR MAURITANIAN MUSIC</p>
@@ -224,6 +279,10 @@ function renderHome() {
         <div class="mm-section-head"><div><p class="mm-kicker">REPRENDRE L'ÉCOUTE</p><h2>Écoutés récemment</h2></div></div>
         <div class="mm-featured-grid">${recentTracks.map(trackCard).join("")}</div>
       </section>` : ""}
+      ${state.page === "accueil" && recommendedTracks.length ? `<section class="mm-section mm-recommendation-section">
+        <div class="mm-section-head"><div><p class="mm-kicker">SÉLECTION PERSONNELLE</p><h2>Pour toi</h2><p class="mm-section-intro">Des morceaux choisis à partir de tes favoris, de tes écoutes et des artistes que tu suis.</p></div></div>
+        <div class="mm-featured-grid">${recommendedTracks.map(trackCard).join("")}</div>
+      </section>` : ""}
       ${state.page === "artistes" ? `<section class="mm-section mm-artists-section">
         <div class="mm-section-head"><div><p class="mm-kicker">LA SCÈNE LOCALE</p><h2>Les artistes</h2><p class="mm-section-intro">Découvre les artistes représentés par les morceaux déjà publiés sur la plateforme.</p></div><button class="mm-follow-artist" data-page="artistes-suivis">♫ Mes artistes suivis (${state.followedArtists.length})</button></div>
         ${artistGroups.length ? `<div class="mm-artists-grid">${artistGroups.map((artist, index) => `<button class="mm-artist-card" data-artist="${escapeHtml(artist.name)}"><span class="mm-artist-avatar mm-artist-avatar-${index % 4}">${escapeHtml(artist.name.slice(0,1).toUpperCase())}</span><strong>${escapeHtml(artist.name)}</strong><small>${artist.count} morceau${artist.count > 1 ? "x" : ""}</small><span class="mm-artist-open">Voir le profil →</span></button>`).join("")}</div>` : `<div class="mm-empty"><h3>Les artistes apparaîtront ici.</h3><p>Publie les premiers morceaux pour créer automatiquement le répertoire des artistes.</p></div>`}
@@ -234,18 +293,18 @@ function renderHome() {
         <div class="mm-section-head"><div><p class="mm-kicker">${state.page === "bibliotheque" ? "PERSONNEL" : "LE CATALOGUE"}</p><h2>${title}</h2><p class="mm-section-intro">${intro}</p></div>${state.page === "playlist" ? `<div class="mm-playlist-actions"><button data-rename-playlist>Renommer</button><button data-delete-playlist>Supprimer</button></div>` : state.page === "artiste" ? `<button class="mm-follow-artist ${state.followedArtists.includes(state.artistName) ? "following" : ""}" data-follow-artist aria-pressed="${state.followedArtists.includes(state.artistName) ? "true" : "false"}">${state.followedArtists.includes(state.artistName) ? "✓ Suivi" : "+ Suivre l’artiste"}</button>` : ""}</div>
         <div class="mm-filter-row">
           <div class="mm-filter-groups">
-            <div class="mm-genre-chips">${genres.map(g => `<button class="${state.genre === g ? "selected" : ""}" data-genre="${escapeHtml(g)}">${escapeHtml(g)}</button>`).join("")}</div>
-            <div class="mm-genre-chips mm-language-chips">${languages.map(language => `<button class="${state.language === language ? "selected" : ""}" data-language="${escapeHtml(language)}">${escapeHtml(language)}</button>`).join("")}</div>
+            <div class="mm-genre-chips">${genres.map(g => `<button type="button" class="${state.genre === g ? "selected" : ""}" data-genre="${escapeHtml(g)}" aria-pressed="${state.genre === g ? "true" : "false"}">${escapeHtml(g)}</button>`).join("")}</div>
+            <div class="mm-genre-chips mm-language-chips">${languages.map(language => `<button type="button" class="${state.language === language ? "selected" : ""}" data-language="${escapeHtml(language)}" aria-pressed="${state.language === language ? "true" : "false"}">${escapeHtml(language)}</button>`).join("")}</div>
           </div>
-          <span class="mm-result-count">${tracks.length} morceau${tracks.length > 1 ? "x" : ""}</span>
+          <div class="mm-catalogue-tools"><label for="mm-sort-tracks">Trier par</label><select id="mm-sort-tracks"><option value="recent" ${state.sortBy === "recent" ? "selected" : ""}>Plus récents</option><option value="title" ${state.sortBy === "title" ? "selected" : ""}>Titre A–Z</option><option value="artist" ${state.sortBy === "artist" ? "selected" : ""}>Artiste A–Z</option></select><span class="mm-result-count">${tracks.length} morceau${tracks.length > 1 ? "x" : ""}</span>${state.query || state.genre !== "Tous" || state.language !== "Toutes" ? '<button type="button" class="mm-clear-filters" data-clear-filters>Effacer les filtres ×</button>' : ""}</div>
         </div>
         ${tracks.length ? `<div class="mm-track-list"><div class="mm-list-heading"><span>#</span><span>TITRE</span><span>GENRE / LANGUE</span><span>FAVORI</span><span>PLAYLIST</span></div>${tracks.map((track, index) => `<div class="mm-list-row">
-          <button class="mm-list-play" data-play="${escapeHtml(trackId(track))}">▶</button>
-          <div class="mm-list-name"><strong>${escapeHtml(track.title)}</strong><small>${escapeHtml(track.artist || "Artiste mauritanien")}</small></div>
+          <button class="mm-list-play ${state.currentTrack && String(trackId(state.currentTrack)) === String(trackId(track)) ? "is-current" : ""}" data-play="${escapeHtml(trackId(track))}" aria-label="${state.currentTrack && String(trackId(state.currentTrack)) === String(trackId(track)) && isPlaying ? "En lecture" : "Lire"} ${escapeHtml(track.title)}" aria-current="${state.currentTrack && String(trackId(state.currentTrack)) === String(trackId(track)) ? "true" : "false"}">${state.currentTrack && String(trackId(state.currentTrack)) === String(trackId(track)) && isPlaying ? "Ⅱ" : "▶"}</button>
+          <div class="mm-list-name"><strong>${escapeHtml(track.title)}</strong><small>${escapeHtml(track.artist || "Artiste mauritanien")}</small><button class="mm-share-track" data-share-track="${escapeHtml(trackId(track))}">Partager ↗</button></div>
           <span class="mm-list-genre">${escapeHtml(track.genre || "Non classé")}${track.language ? ` · ${escapeHtml(track.language)}` : ""}</span>
           <button class="mm-favorite ${isFavorite(track) ? "active" : ""}" data-favorite="${escapeHtml(trackId(track))}" aria-label="${isFavorite(track) ? "Retirer des favoris" : "Ajouter aux favoris"}" aria-pressed="${isFavorite(track) ? "true" : "false"}">${isFavorite(track) ? "♥" : "♡"}</button>
-          <button class="mm-add-playlist" data-add-playlist="${escapeHtml(trackId(track))}" aria-label="Ajouter à une playlist">＋</button>
-        </div>`).join("")}</div>` : `<div class="mm-empty mm-empty-small"><p>${state.page === "bibliotheque" ? "Tes titres favoris apparaîtront ici." : "Aucun morceau ne correspond à cette recherche pour le moment."}</p>${state.page === "bibliotheque" ? '<button data-page="explorer">Explorer le catalogue</button>' : ""}</div>`}
+          ${state.page === "playlist" ? `<button class="mm-add-playlist mm-remove-playlist" data-remove-playlist="${escapeHtml(trackId(track))}" aria-label="Retirer de cette playlist">−</button>` : `<button class="mm-add-playlist" data-add-playlist="${escapeHtml(trackId(track))}" aria-label="Ajouter à une playlist">＋</button>`}
+        </div>`).join("")}</div>` : emptyCatalogueMarkup}
       </section>
       <footer class="mm-footer"><span>MAURITANIAN MUSIC</span><span>Une scène. Plusieurs langues. Une identité musicale.</span><span>© 2026</span></footer>
     </main>
@@ -256,10 +315,10 @@ function renderHome() {
 function renderPlayer() {
   const track = state.currentTrack;
   return `<div class="mm-player-bar">
-    <div class="mm-now-playing">${track ? `<div class="mm-mini-cover">♪</div><div><strong>${escapeHtml(track.title)}</strong><small>${escapeHtml(track.artist)}</small></div><button class="mm-favorite ${isFavorite(track) ? "active" : ""}" data-favorite="${escapeHtml(trackId(track))}">${isFavorite(track) ? "♥" : "♡"}</button>` : `<div class="mm-mini-cover">♫</div><div><strong>Prêt à écouter ?</strong><small>Choisis un morceau du catalogue</small></div>`}</div>
+    <div class="mm-now-playing">${track ? `<div class="mm-mini-cover">♪</div><div><strong>${escapeHtml(track.title)}</strong><small>${escapeHtml(track.artist)}</small></div><button class="mm-favorite ${isFavorite(track) ? "active" : ""}" data-favorite="${escapeHtml(trackId(track))}" aria-label="${isFavorite(track) ? "Retirer des favoris" : "Ajouter aux favoris"}" aria-pressed="${isFavorite(track) ? "true" : "false"}">${isFavorite(track) ? "♥" : "♡"}</button>` : `<div class="mm-mini-cover">♫</div><div><strong>Prêt à écouter ?</strong><small>Choisis un morceau du catalogue</small></div>`}</div>
     <div class="mm-player-controls">
-      <div class="mm-player-buttons"><button id="mm-previous" aria-label="Morceau précédent">|◀</button><button id="mm-play-toggle" aria-label="${isPlaying ? "Mettre en pause" : "Reprendre la lecture"}" aria-pressed="${isPlaying ? "true" : "false"}">${isPlaying ? "Ⅱ" : "▶"}</button><button id="mm-next" aria-label="Morceau suivant">▶|</button></div>
-      <div class="mm-player-timeline"><span id="mm-current-time">0:00</span><input id="mm-seek" type="range" min="0" max="1000" value="0" aria-label="Position de lecture" ${track ? "" : "disabled"} /><span id="mm-duration">0:00</span></div>
+      <div class="mm-player-buttons"><button id="mm-shuffle" class="${state.shuffle ? "active" : ""}" aria-label="Lecture aléatoire" aria-pressed="${state.shuffle ? "true" : "false"}" title="Lecture aléatoire">⤨</button><button id="mm-previous" aria-label="Morceau précédent" aria-keyshortcuts="P" title="Précédent (P)">|◀</button><button id="mm-play-toggle" aria-label="${isPlaying ? "Mettre en pause" : "Reprendre la lecture"}" aria-pressed="${isPlaying ? "true" : "false"}" aria-keyshortcuts="Space" title="Lecture / pause (Espace)">${isPlaying ? "Ⅱ" : "▶"}</button><button id="mm-next" aria-label="Morceau suivant" aria-keyshortcuts="N" title="Suivant (N)">▶|</button><button id="mm-repeat" class="${state.repeatCurrent ? "active" : ""}" aria-label="Répéter ce morceau" aria-pressed="${state.repeatCurrent ? "true" : "false"}" title="Répéter ce morceau">↻</button></div>
+      <div class="mm-player-timeline"><span id="mm-current-time">0:00</span><input id="mm-seek" type="range" min="0" max="1000" value="0" aria-label="Position de lecture" aria-keyshortcuts="ArrowLeft ArrowRight" ${track ? "" : "disabled"} /><span id="mm-duration">0:00</span></div>
     </div>
     <div class="mm-player-volume"><span>♫</span><input id="mm-volume" type="range" min="0" max="1" step="0.01" value="${audio.volume}" aria-label="Volume" /></div>
   </div>`;
@@ -274,7 +333,10 @@ function bindHomeEvents() {
     state.language = "Toutes";
     renderHome();
   }));
+  document.querySelectorAll("[data-share-track]").forEach(button => button.addEventListener("click", () => shareTrack(button.dataset.shareTrack)));
+  document.querySelector("[data-retry-catalogue]")?.addEventListener("click", retryCatalogue);
   document.querySelectorAll("[data-add-playlist]").forEach(button => button.addEventListener("click", () => addTrackToPlaylist(button.dataset.addPlaylist)));
+  document.querySelectorAll("[data-remove-playlist]").forEach(button => button.addEventListener("click", () => removeTrackFromPlaylist(button.dataset.removePlaylist)));
   document.querySelector("#mm-studio-artist")?.addEventListener("change", event => {
     state.studioArtistName = event.target.value;
     renderHome();
@@ -302,12 +364,16 @@ function bindHomeEvents() {
   }));
   document.querySelectorAll("[data-genre]").forEach(button => button.addEventListener("click", () => { state.genre = button.dataset.genre; renderHome(); }));
   document.querySelectorAll("[data-language]").forEach(button => button.addEventListener("click", () => { state.language = button.dataset.language; renderHome(); }));
+  document.querySelector("[data-clear-filters]")?.addEventListener("click", () => { state.query = ""; state.genre = "Tous"; state.language = "Toutes"; state.page = "explorer"; renderHome(); });
+  document.querySelector("#mm-sort-tracks")?.addEventListener("change", event => { state.sortBy = event.target.value; renderHome(); });
   document.querySelectorAll("[data-play]").forEach(button => button.addEventListener("click", () => playTrack(button.dataset.play)));
   document.querySelectorAll("[data-favorite]").forEach(button => button.addEventListener("click", () => toggleFavorite(button.dataset.favorite)));
   document.querySelectorAll("[data-create-playlist]").forEach(button => button.addEventListener("click", createPlaylist));
   document.querySelector("[data-follow-artist]")?.addEventListener("click", toggleArtistFollow);
   document.querySelector("[data-rename-playlist]")?.addEventListener("click", renamePlaylist);
   document.querySelector("[data-delete-playlist]")?.addEventListener("click", deletePlaylist);
+  document.querySelector("#mm-shuffle")?.addEventListener("click", toggleShuffle);
+  document.querySelector("#mm-repeat")?.addEventListener("click", toggleRepeatCurrent);
   document.querySelector("#mm-previous")?.addEventListener("click", playPrevious);
   document.querySelector("#mm-next")?.addEventListener("click", playNext);
   const search = document.querySelector("#mm-search-input");
@@ -324,7 +390,10 @@ function bindHomeEvents() {
   document.querySelector("#mm-seek")?.addEventListener("input", event => {
     if (Number.isFinite(audio.duration) && audio.duration > 0) audio.currentTime = (Number(event.target.value) / 1000) * audio.duration;
   });
-  document.querySelector("#mm-volume")?.addEventListener("input", event => { audio.volume = Math.min(1, Math.max(0, Number(event.target.value))); });
+  document.querySelector("#mm-volume")?.addEventListener("input", event => {
+    audio.volume = Math.min(1, Math.max(0, Number(event.target.value)));
+    saveStore("mm_volume", audio.volume);
+  });
   updatePlayerTimeline();
 }
 function queueForCurrentPage() {
@@ -342,7 +411,12 @@ async function playTrack(id, keepQueue = false) {
   const track = state.tracks.find(item => String(trackId(item)) === String(id));
   if (!track) return;
   if (state.currentTrack && trackId(state.currentTrack) === trackId(track)) return togglePlayback();
-  if (!keepQueue) state.queue = queueForCurrentPage();
+  if (!keepQueue) {
+    const pageQueue = queueForCurrentPage();
+    state.queue = state.shuffle
+      ? [track, ...shuffleTracks(pageQueue.filter(item => trackId(item) !== trackId(track)))]
+      : pageQueue;
+  }
   if (!state.queue.some(item => trackId(item) === trackId(track))) state.queue.push(track);
   state.recentlyPlayed = [trackId(track), ...state.recentlyPlayed.filter(id => String(id) !== String(trackId(track)))].slice(0, 20);
   saveStore("mm_recently_played", state.recentlyPlayed);
@@ -365,6 +439,29 @@ function playPrevious() {
   const previous = state.queue[index - 1];
   if (previous) playTrack(trackId(previous), true);
   else audio.currentTime = 0;
+}
+function shuffleTracks(tracks) {
+  const result = [...tracks];
+  for (let index = result.length - 1; index > 0; index -= 1) {
+    const swap = Math.floor(Math.random() * (index + 1));
+    [result[index], result[swap]] = [result[swap], result[index]];
+  }
+  return result;
+}
+function toggleShuffle() {
+  state.shuffle = !state.shuffle;
+  saveStore("mm_shuffle", state.shuffle);
+  if (state.currentTrack) {
+    const currentIndex = state.queue.findIndex(track => trackId(track) === trackId(state.currentTrack));
+    const remaining = currentIndex >= 0 ? state.queue.slice(currentIndex + 1) : state.queue.filter(track => trackId(track) !== trackId(state.currentTrack));
+    state.queue = [state.currentTrack, ...(state.shuffle ? shuffleTracks(remaining) : remaining)];
+  }
+  renderHome();
+}
+function toggleRepeatCurrent() {
+  state.repeatCurrent = !state.repeatCurrent;
+  saveStore("mm_repeat_current", state.repeatCurrent);
+  renderHome();
 }
 function togglePlayback() {
   if (!state.currentTrack) return;
@@ -412,6 +509,36 @@ function deletePlaylist() {
   saveStore("mm_playlists", state.playlists);
   renderHome();
 }
+async function shareTrack(id) {
+  const track = state.tracks.find(item => String(trackId(item)) === String(id));
+  if (!track) return;
+  const url = new URL(location.href);
+  url.hash = "";
+  url.search = "";
+  url.searchParams.set("track", String(trackId(track)));
+  const shareData = { title: `${track.title} — ${track.artist || "Mauritanian Music"}`, text: `Écoute ${track.title} sur Mauritanian Music.`, url: url.toString() };
+  try {
+    if (navigator.share) {
+      await navigator.share(shareData);
+      return;
+    }
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(shareData.url);
+      alert("Lien du morceau copié. Tu peux maintenant le partager.");
+      return;
+    }
+    prompt("Copie ce lien pour partager le morceau :", shareData.url);
+  } catch (error) {
+    if (error?.name !== "AbortError") prompt("Copie ce lien pour partager le morceau :", shareData.url);
+  }
+}
+function removeTrackFromPlaylist(id) {
+  const playlist = state.playlists.find(item => item.id === state.selectedPlaylistId);
+  if (!playlist) return;
+  playlist.trackIds = (playlist.trackIds || []).filter(trackIdValue => String(trackIdValue) !== String(id));
+  saveStore("mm_playlists", state.playlists);
+  renderHome();
+}
 function addTrackToPlaylist(id) {
   if (!state.playlists.length) {
     alert("Crée d'abord une playlist avec le bouton « Créer une playlist ».");
@@ -440,10 +567,34 @@ function updatePlayerTimeline() {
   seek.value = total > 0 ? String(Math.round((audio.currentTime / total) * 1000)) : "0";
   seek.disabled = !state.currentTrack || total <= 0;
 }
+document.addEventListener("keydown", event => {
+  if (event.altKey || event.ctrlKey || event.metaKey) return;
+  const target = event.target;
+  if (target?.isContentEditable || ["INPUT", "TEXTAREA", "SELECT", "BUTTON", "A"].includes(target?.tagName)) return;
+  if (event.code === "Space" && state.currentTrack) {
+    event.preventDefault();
+    togglePlayback();
+  } else if ((event.code === "ArrowLeft" || event.code === "ArrowRight") && state.currentTrack && Number.isFinite(audio.duration)) {
+    event.preventDefault();
+    const direction = event.code === "ArrowRight" ? 1 : -1;
+    audio.currentTime = Math.max(0, Math.min(audio.duration, audio.currentTime + direction * 5));
+    updatePlayerTimeline();
+  } else if (event.code === "KeyN") {
+    playNext();
+  } else if (event.code === "KeyP") {
+    playPrevious();
+  }
+});
+
 audio.addEventListener("timeupdate", updatePlayerTimeline);
 audio.addEventListener("loadedmetadata", updatePlayerTimeline);
 audio.addEventListener("durationchange", updatePlayerTimeline);
 audio.addEventListener("ended", () => {
+  if (state.repeatCurrent && state.currentTrack) {
+    audio.currentTime = 0;
+    audio.play().then(() => { isPlaying = true; }).catch(() => { isPlaying = false; });
+    return;
+  }
   isPlaying = false;
   playNext();
   if (!isPlaying) renderHome();
@@ -471,7 +622,17 @@ async function fetchAllTracks() {
 async function loadTracks() {
   try {
     state.tracks = await fetchAllTracks();
-  } catch (error) { console.warn(error); }
+    state.catalogueError = false;
+  } catch (error) {
+    state.catalogueError = true;
+    console.warn(error);
+  }
+}
+async function retryCatalogue() {
+  const button = document.querySelector("[data-retry-catalogue]");
+  if (button) { button.disabled = true; button.textContent = "Chargement…"; }
+  await loadTracks();
+  renderHome();
 }
 
 async function renderAdmin() {
@@ -552,5 +713,16 @@ if ("serviceWorker" in navigator) {
   }, { once: true });
 }
 window.addEventListener("hashchange", render);
-loadTracks().then(() => { if (location.hash !== "#admin") renderHome(); });
+loadTracks().then(() => {
+  if (location.hash === "#admin") return;
+  const sharedTrackId = new URLSearchParams(location.search).get("track");
+  const sharedTrack = sharedTrackId ? state.tracks.find(track => String(trackId(track)) === String(sharedTrackId)) : null;
+  if (sharedTrack) {
+    state.currentTrack = sharedTrack;
+    state.queue = state.tracks;
+    state.page = "explorer";
+    audio.src = sharedTrack.url;
+  }
+  renderHome();
+});
 render();
