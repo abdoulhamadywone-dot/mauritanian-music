@@ -487,3 +487,18 @@ body{background:#0b0d0c;color:#f6f3eb}
  .mm-player-volume{gap:5px}
  .mm-player-volume input{max-width:58px}
 }
+
+/* Shuffle, repeat and playlist removal feedback */
+.mm-player-buttons button.active{
+  color:#e6b86b;
+  background:#d69a4522;
+  border-radius:50%;
+  box-shadow:inset 0 0 0 1px #d69a4570;
+}
+.mm-player-buttons #mm-play-toggle.active{background:#d69a45;color:#17120b}
+.mm-remove-playlist{border-color:#65433b;color:#d99b86}
+.mm-remove-playlist:hover{background:#a84c3d;color:#fff;border-color:#a84c3d}
+.mm-player-buttons button:focus-visible,.mm-add-playlist:focus-visible{
+  outline:2px solid #e6b86b;
+  outline-offset:3px;
+}
