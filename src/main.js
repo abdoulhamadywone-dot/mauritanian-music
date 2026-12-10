@@ -15,7 +15,9 @@ const state = {
   favorites: readStore("mm_favorites", []),
   playlists: readStore("mm_playlists", []),
   recentlyPlayed: readStore("mm_recently_played", []),
-  followedArtists: readStore("mm_followed_artists", [])
+  followedArtists: readStore("mm_followed_artists", []),
+  shuffle: readStore("mm_shuffle", false),
+  repeatCurrent: readStore("mm_repeat_current", false)
 };
 
 const app = document.querySelector("#app");
@@ -244,7 +246,7 @@ function renderHome() {
           <div class="mm-list-name"><strong>${escapeHtml(track.title)}</strong><small>${escapeHtml(track.artist || "Artiste mauritanien")}</small></div>
           <span class="mm-list-genre">${escapeHtml(track.genre || "Non classé")}${track.language ? ` · ${escapeHtml(track.language)}` : ""}</span>
           <button class="mm-favorite ${isFavorite(track) ? "active" : ""}" data-favorite="${escapeHtml(trackId(track))}" aria-label="${isFavorite(track) ? "Retirer des favoris" : "Ajouter aux favoris"}" aria-pressed="${isFavorite(track) ? "true" : "false"}">${isFavorite(track) ? "♥" : "♡"}</button>
-          <button class="mm-add-playlist" data-add-playlist="${escapeHtml(trackId(track))}" aria-label="Ajouter à une playlist">＋</button>
+          ${state.page === "playlist" ? `<button class="mm-add-playlist mm-remove-playlist" data-remove-playlist="${escapeHtml(trackId(track))}" aria-label="Retirer de cette playlist">−</button>` : `<button class="mm-add-playlist" data-add-playlist="${escapeHtml(trackId(track))}" aria-label="Ajouter à une playlist">＋</button>`}
         </div>`).join("")}</div>` : `<div class="mm-empty mm-empty-small"><p>${state.page === "bibliotheque" ? "Tes titres favoris apparaîtront ici." : "Aucun morceau ne correspond à cette recherche pour le moment."}</p>${state.page === "bibliotheque" ? '<button data-page="explorer">Explorer le catalogue</button>' : ""}</div>`}
       </section>
       <footer class="mm-footer"><span>MAURITANIAN MUSIC</span><span>Une scène. Plusieurs langues. Une identité musicale.</span><span>© 2026</span></footer>
@@ -258,7 +260,7 @@ function renderPlayer() {
   return `<div class="mm-player-bar">
     <div class="mm-now-playing">${track ? `<div class="mm-mini-cover">♪</div><div><strong>${escapeHtml(track.title)}</strong><small>${escapeHtml(track.artist)}</small></div><button class="mm-favorite ${isFavorite(track) ? "active" : ""}" data-favorite="${escapeHtml(trackId(track))}">${isFavorite(track) ? "♥" : "♡"}</button>` : `<div class="mm-mini-cover">♫</div><div><strong>Prêt à écouter ?</strong><small>Choisis un morceau du catalogue</small></div>`}</div>
     <div class="mm-player-controls">
-      <div class="mm-player-buttons"><button id="mm-previous" aria-label="Morceau précédent">|◀</button><button id="mm-play-toggle" aria-label="${isPlaying ? "Mettre en pause" : "Reprendre la lecture"}" aria-pressed="${isPlaying ? "true" : "false"}">${isPlaying ? "Ⅱ" : "▶"}</button><button id="mm-next" aria-label="Morceau suivant">▶|</button></div>
+      <div class="mm-player-buttons"><button id="mm-shuffle" class="${state.shuffle ? "active" : ""}" aria-label="Lecture aléatoire" aria-pressed="${state.shuffle ? "true" : "false"}" title="Lecture aléatoire">⤨</button><button id="mm-previous" aria-label="Morceau précédent">|◀</button><button id="mm-play-toggle" aria-label="${isPlaying ? "Mettre en pause" : "Reprendre la lecture"}" aria-pressed="${isPlaying ? "true" : "false"}">${isPlaying ? "Ⅱ" : "▶"}</button><button id="mm-next" aria-label="Morceau suivant">▶|</button><button id="mm-repeat" class="${state.repeatCurrent ? "active" : ""}" aria-label="Répéter ce morceau" aria-pressed="${state.repeatCurrent ? "true" : "false"}" title="Répéter ce morceau">↻</button></div>
       <div class="mm-player-timeline"><span id="mm-current-time">0:00</span><input id="mm-seek" type="range" min="0" max="1000" value="0" aria-label="Position de lecture" ${track ? "" : "disabled"} /><span id="mm-duration">0:00</span></div>
     </div>
     <div class="mm-player-volume"><span>♫</span><input id="mm-volume" type="range" min="0" max="1" step="0.01" value="${audio.volume}" aria-label="Volume" /></div>
@@ -275,6 +277,7 @@ function bindHomeEvents() {
     renderHome();
   }));
   document.querySelectorAll("[data-add-playlist]").forEach(button => button.addEventListener("click", () => addTrackToPlaylist(button.dataset.addPlaylist)));
+  document.querySelectorAll("[data-remove-playlist]").forEach(button => button.addEventListener("click", () => removeTrackFromPlaylist(button.dataset.removePlaylist)));
   document.querySelector("#mm-studio-artist")?.addEventListener("change", event => {
     state.studioArtistName = event.target.value;
     renderHome();
@@ -308,6 +311,8 @@ function bindHomeEvents() {
   document.querySelector("[data-follow-artist]")?.addEventListener("click", toggleArtistFollow);
   document.querySelector("[data-rename-playlist]")?.addEventListener("click", renamePlaylist);
   document.querySelector("[data-delete-playlist]")?.addEventListener("click", deletePlaylist);
+  document.querySelector("#mm-shuffle")?.addEventListener("click", toggleShuffle);
+  document.querySelector("#mm-repeat")?.addEventListener("click", toggleRepeatCurrent);
   document.querySelector("#mm-previous")?.addEventListener("click", playPrevious);
   document.querySelector("#mm-next")?.addEventListener("click", playNext);
   const search = document.querySelector("#mm-search-input");
@@ -342,7 +347,12 @@ async function playTrack(id, keepQueue = false) {
   const track = state.tracks.find(item => String(trackId(item)) === String(id));
   if (!track) return;
   if (state.currentTrack && trackId(state.currentTrack) === trackId(track)) return togglePlayback();
-  if (!keepQueue) state.queue = queueForCurrentPage();
+  if (!keepQueue) {
+    const pageQueue = queueForCurrentPage();
+    state.queue = state.shuffle
+      ? [track, ...shuffleTracks(pageQueue.filter(item => trackId(item) !== trackId(track)))]
+      : pageQueue;
+  }
   if (!state.queue.some(item => trackId(item) === trackId(track))) state.queue.push(track);
   state.recentlyPlayed = [trackId(track), ...state.recentlyPlayed.filter(id => String(id) !== String(trackId(track)))].slice(0, 20);
   saveStore("mm_recently_played", state.recentlyPlayed);
@@ -365,6 +375,28 @@ function playPrevious() {
   const previous = state.queue[index - 1];
   if (previous) playTrack(trackId(previous), true);
   else audio.currentTime = 0;
+}
+function shuffleTracks(tracks) {
+  const result = [...tracks];
+  for (let index = result.length - 1; index > 0; index -= 1) {
+    const swap = Math.floor(Math.random() * (index + 1));
+    [result[index], result[swap]] = [result[swap], result[index]];
+  }
+  return result;
+}
+function toggleShuffle() {
+  state.shuffle = !state.shuffle;
+  saveStore("mm_shuffle", state.shuffle);
+  if (state.currentTrack) {
+    const remaining = state.queue.filter(track => trackId(track) !== trackId(state.currentTrack));
+    state.queue = [state.currentTrack, ...(state.shuffle ? shuffleTracks(remaining) : remaining)];
+  }
+  renderHome();
+}
+function toggleRepeatCurrent() {
+  state.repeatCurrent = !state.repeatCurrent;
+  saveStore("mm_repeat_current", state.repeatCurrent);
+  renderHome();
 }
 function togglePlayback() {
   if (!state.currentTrack) return;
@@ -412,6 +444,13 @@ function deletePlaylist() {
   saveStore("mm_playlists", state.playlists);
   renderHome();
 }
+function removeTrackFromPlaylist(id) {
+  const playlist = state.playlists.find(item => item.id === state.selectedPlaylistId);
+  if (!playlist) return;
+  playlist.trackIds = (playlist.trackIds || []).filter(trackIdValue => String(trackIdValue) !== String(id));
+  saveStore("mm_playlists", state.playlists);
+  renderHome();
+}
 function addTrackToPlaylist(id) {
   if (!state.playlists.length) {
     alert("Crée d'abord une playlist avec le bouton « Créer une playlist ».");
@@ -444,6 +483,11 @@ audio.addEventListener("timeupdate", updatePlayerTimeline);
 audio.addEventListener("loadedmetadata", updatePlayerTimeline);
 audio.addEventListener("durationchange", updatePlayerTimeline);
 audio.addEventListener("ended", () => {
+  if (state.repeatCurrent && state.currentTrack) {
+    audio.currentTime = 0;
+    audio.play().then(() => { isPlaying = true; }).catch(() => { isPlaying = false; });
+    return;
+  }
   isPlaying = false;
   playNext();
   if (!isPlaying) renderHome();
