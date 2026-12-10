@@ -451,12 +451,26 @@ audio.addEventListener("ended", () => {
 audio.addEventListener("pause", () => { isPlaying = false; });
 audio.addEventListener("play", () => { isPlaying = true; });
 
-async function loadTracks() {
-  try {
-    const response = await fetch("/api/tracks");
+async function fetchAllTracks() {
+  const tracks = [];
+  let cursor = "";
+  const seenCursors = new Set();
+  for (let page = 0; page < 1000; page += 1) {
+    const endpoint = cursor ? "/api/tracks?cursor=" + encodeURIComponent(cursor) : "/api/tracks";
+    const response = await fetch(endpoint);
     if (!response.ok) throw new Error("Catalogue indisponible");
     const data = await response.json();
-    state.tracks = Array.isArray(data.tracks) ? data.tracks : [];
+    if (Array.isArray(data.tracks)) tracks.push(...data.tracks);
+    if (!data.truncated) return tracks;
+    if (!data.cursor || seenCursors.has(data.cursor)) throw new Error("Pagination du catalogue invalide.");
+    seenCursors.add(data.cursor);
+    cursor = data.cursor;
+  }
+  throw new Error("Le catalogue dépasse la limite de pages autorisée.");
+}
+async function loadTracks() {
+  try {
+    state.tracks = await fetchAllTracks();
   } catch (error) { console.warn(error); }
 }
 
@@ -522,9 +536,8 @@ async function refreshAdminTracks() {
   const list = document.querySelector("#admin-track-list");
   if (!list) return;
   try {
-    const response = await fetch("/api/tracks");
-    const data = await response.json();
-    list.innerHTML = (data.tracks || []).map(track => `<div class="admin-track"><div><strong>${escapeHtml(track.title)}</strong><span>${escapeHtml(track.artist)} · ${escapeHtml(track.genre)}</span></div></div>`).join("") || '<p class="empty-state">Aucun morceau publié.</p>';
+    const tracks = await fetchAllTracks();
+    list.innerHTML = tracks.map(track => `<div class="admin-track"><div><strong>${escapeHtml(track.title)}</strong><span>${escapeHtml(track.artist)} · ${escapeHtml(track.genre)}</span></div></div>`).join("") || '<p class="empty-state">Aucun morceau publié.</p>';
   } catch { list.textContent = "Impossible de charger les morceaux."; }
 }
 function render() {
