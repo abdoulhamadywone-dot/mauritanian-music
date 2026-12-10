@@ -71,7 +71,7 @@ function trackCard(track, index) {
       <button class="mm-track-title" data-play="${id}">${escapeHtml(track.title)}</button>
       <p>${escapeHtml(track.artist || "Artiste mauritanien")}</p>
       <div class="mm-track-meta"><span>${escapeHtml(track.genre || "Non classé")}${track.language ? ` · ${escapeHtml(track.language)}` : ""}</span>
-      <button class="mm-favorite ${isFavorite(track) ? "active" : ""}" data-favorite="${id}" aria-label="Ajouter aux favoris">${isFavorite(track) ? "♥" : "♡"}</button></div>
+      <button class="mm-favorite ${isFavorite(track) ? "active" : ""}" data-favorite="${id}" aria-label="${isFavorite(track) ? "Retirer des favoris" : "Ajouter aux favoris"}" aria-pressed="${isFavorite(track) ? "true" : "false"}">${isFavorite(track) ? "♥" : "♡"}</button></div>
     </div>
   </article>`;
 }
@@ -86,10 +86,10 @@ function renderNav() {
   return `<aside class="mm-sidebar">
     <a class="mm-logo" href="#" data-page="accueil"><span class="mm-logo-mark">M</span><span>MAURITANIAN<br><b>MUSIC</b></span></a>
     <nav class="mm-primary-nav" aria-label="Navigation principale">
-      <button class="${state.page === "accueil" ? "active" : ""}" data-page="accueil"><span>⌂</span> Accueil</button>
-      <button class="${state.page === "explorer" ? "active" : ""}" data-page="explorer"><span>⌕</span> Explorer</button>
-      <button class="${state.page === "bibliotheque" ? "active" : ""}" data-page="bibliotheque"><span>▤</span> Ma bibliothèque</button>
-      <button class="${state.page === "artistes" || state.page === "artiste" ? "active" : ""}" data-page="artistes"><span>♫</span> Artistes</button>
+      <button class="${state.page === "accueil" ? "active" : ""}" aria-current="${state.page === "accueil" ? "page" : "false"}" data-page="accueil"><span>⌂</span> Accueil</button>
+      <button class="${state.page === "explorer" ? "active" : ""}" aria-current="${state.page === "explorer" ? "page" : "false"}" data-page="explorer"><span>⌕</span> Explorer</button>
+      <button class="${state.page === "bibliotheque" ? "active" : ""}" aria-current="${state.page === "bibliotheque" ? "page" : "false"}" data-page="bibliotheque"><span>▤</span> Ma bibliothèque</button>
+      <button class="${state.page === "artistes" || state.page === "artiste" ? "active" : ""}" aria-current="${state.page === "artistes" || state.page === "artiste" ? "page" : "false"}" data-page="artistes"><span>♫</span> Artistes</button>
     </nav>
     <div class="mm-sidebar-rule"></div>
     <div class="mm-sidebar-label">VOTRE MUSIQUE</div>
@@ -231,7 +231,7 @@ function renderHome() {
       ${state.page === "artiste" ? renderArtistProfile() : ""}
       ${state.page === "album" ? `<section class="mm-album-detail-head"><button data-page="artiste">← Retour au profil de ${escapeHtml(state.artistName)}</button><p class="mm-kicker">ALBUM / EP · ${escapeHtml(state.artistName)}</p><h1>${escapeHtml(state.albumName)}</h1></section>` : ""}
       <section class="mm-section mm-catalogue">${state.page === "studio" ? '<p class="mm-kicker">CATALOGUE DE L’ARTISTE</p>' : ""}
-        <div class="mm-section-head"><div><p class="mm-kicker">${state.page === "bibliotheque" ? "PERSONNEL" : "LE CATALOGUE"}</p><h2>${title}</h2><p class="mm-section-intro">${intro}</p></div>${state.page === "playlist" ? `<div class="mm-playlist-actions"><button data-rename-playlist>Renommer</button><button data-delete-playlist>Supprimer</button></div>` : state.page === "artiste" ? `<button class="mm-follow-artist ${state.followedArtists.includes(state.artistName) ? "following" : ""}" data-follow-artist>${state.followedArtists.includes(state.artistName) ? "✓ Suivi" : "+ Suivre l’artiste"}</button>` : ""}</div>
+        <div class="mm-section-head"><div><p class="mm-kicker">${state.page === "bibliotheque" ? "PERSONNEL" : "LE CATALOGUE"}</p><h2>${title}</h2><p class="mm-section-intro">${intro}</p></div>${state.page === "playlist" ? `<div class="mm-playlist-actions"><button data-rename-playlist>Renommer</button><button data-delete-playlist>Supprimer</button></div>` : state.page === "artiste" ? `<button class="mm-follow-artist ${state.followedArtists.includes(state.artistName) ? "following" : ""}" data-follow-artist aria-pressed="${state.followedArtists.includes(state.artistName) ? "true" : "false"}">${state.followedArtists.includes(state.artistName) ? "✓ Suivi" : "+ Suivre l’artiste"}</button>` : ""}</div>
         <div class="mm-filter-row">
           <div class="mm-filter-groups">
             <div class="mm-genre-chips">${genres.map(g => `<button class="${state.genre === g ? "selected" : ""}" data-genre="${escapeHtml(g)}">${escapeHtml(g)}</button>`).join("")}</div>
@@ -243,7 +243,7 @@ function renderHome() {
           <button class="mm-list-play" data-play="${escapeHtml(trackId(track))}">▶</button>
           <div class="mm-list-name"><strong>${escapeHtml(track.title)}</strong><small>${escapeHtml(track.artist || "Artiste mauritanien")}</small></div>
           <span class="mm-list-genre">${escapeHtml(track.genre || "Non classé")}${track.language ? ` · ${escapeHtml(track.language)}` : ""}</span>
-          <button class="mm-favorite ${isFavorite(track) ? "active" : ""}" data-favorite="${escapeHtml(trackId(track))}">${isFavorite(track) ? "♥" : "♡"}</button>
+          <button class="mm-favorite ${isFavorite(track) ? "active" : ""}" data-favorite="${escapeHtml(trackId(track))}" aria-label="${isFavorite(track) ? "Retirer des favoris" : "Ajouter aux favoris"}" aria-pressed="${isFavorite(track) ? "true" : "false"}">${isFavorite(track) ? "♥" : "♡"}</button>
           <button class="mm-add-playlist" data-add-playlist="${escapeHtml(trackId(track))}" aria-label="Ajouter à une playlist">＋</button>
         </div>`).join("")}</div>` : `<div class="mm-empty mm-empty-small"><p>${state.page === "bibliotheque" ? "Tes titres favoris apparaîtront ici." : "Aucun morceau ne correspond à cette recherche pour le moment."}</p>${state.page === "bibliotheque" ? '<button data-page="explorer">Explorer le catalogue</button>' : ""}</div>`}
       </section>
@@ -258,7 +258,7 @@ function renderPlayer() {
   return `<div class="mm-player-bar">
     <div class="mm-now-playing">${track ? `<div class="mm-mini-cover">♪</div><div><strong>${escapeHtml(track.title)}</strong><small>${escapeHtml(track.artist)}</small></div><button class="mm-favorite ${isFavorite(track) ? "active" : ""}" data-favorite="${escapeHtml(trackId(track))}">${isFavorite(track) ? "♥" : "♡"}</button>` : `<div class="mm-mini-cover">♫</div><div><strong>Prêt à écouter ?</strong><small>Choisis un morceau du catalogue</small></div>`}</div>
     <div class="mm-player-controls">
-      <div class="mm-player-buttons"><button id="mm-previous" aria-label="Morceau précédent">|◀</button><button id="mm-play-toggle" aria-label="${isPlaying ? "Pause" : "Lecture"}">${isPlaying ? "Ⅱ" : "▶"}</button><button id="mm-next" aria-label="Morceau suivant">▶|</button></div>
+      <div class="mm-player-buttons"><button id="mm-previous" aria-label="Morceau précédent">|◀</button><button id="mm-play-toggle" aria-label="${isPlaying ? "Mettre en pause" : "Reprendre la lecture"}" aria-pressed="${isPlaying ? "true" : "false"}">${isPlaying ? "Ⅱ" : "▶"}</button><button id="mm-next" aria-label="Morceau suivant">▶|</button></div>
       <div class="mm-player-timeline"><span id="mm-current-time">0:00</span><input id="mm-seek" type="range" min="0" max="1000" value="0" aria-label="Position de lecture" ${track ? "" : "disabled"} /><span id="mm-duration">0:00</span></div>
     </div>
     <div class="mm-player-volume"><span>♫</span><input id="mm-volume" type="range" min="0" max="1" step="0.01" value="${audio.volume}" aria-label="Volume" /></div>
