@@ -22,6 +22,14 @@ const app = document.querySelector("#app");
 const audio = new Audio();
 audio.preload = "none";
 let isPlaying = false;
+audio.volume = 0.8;
+
+function formatTime(seconds) {
+  if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
+  const minutes = Math.floor(seconds / 60);
+  const remainder = Math.floor(seconds % 60);
+  return minutes + ":" + String(remainder).padStart(2, "0");
+}
 
 function readStore(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key) || "null") ?? fallback; }
@@ -63,7 +71,7 @@ function trackCard(track, index) {
       <button class="mm-track-title" data-play="${id}">${escapeHtml(track.title)}</button>
       <p>${escapeHtml(track.artist || "Artiste mauritanien")}</p>
       <div class="mm-track-meta"><span>${escapeHtml(track.genre || "Non classé")}${track.language ? ` · ${escapeHtml(track.language)}` : ""}</span>
-      <button class="mm-favorite ${isFavorite(track) ? "active" : ""}" data-favorite="${id}" aria-label="Ajouter aux favoris">${isFavorite(track) ? "♥" : "♡"}</button></div>
+      <button class="mm-favorite ${isFavorite(track) ? "active" : ""}" data-favorite="${id}" aria-label="${isFavorite(track) ? "Retirer des favoris" : "Ajouter aux favoris"}" aria-pressed="${isFavorite(track) ? "true" : "false"}">${isFavorite(track) ? "♥" : "♡"}</button></div>
     </div>
   </article>`;
 }
@@ -78,10 +86,10 @@ function renderNav() {
   return `<aside class="mm-sidebar">
     <a class="mm-logo" href="#" data-page="accueil"><span class="mm-logo-mark">M</span><span>MAURITANIAN<br><b>MUSIC</b></span></a>
     <nav class="mm-primary-nav" aria-label="Navigation principale">
-      <button class="${state.page === "accueil" ? "active" : ""}" data-page="accueil"><span>⌂</span> Accueil</button>
-      <button class="${state.page === "explorer" ? "active" : ""}" data-page="explorer"><span>⌕</span> Explorer</button>
-      <button class="${state.page === "bibliotheque" ? "active" : ""}" data-page="bibliotheque"><span>▤</span> Ma bibliothèque</button>
-      <button class="${state.page === "artistes" || state.page === "artiste" ? "active" : ""}" data-page="artistes"><span>♫</span> Artistes</button>
+      <button class="${state.page === "accueil" ? "active" : ""}" aria-current="${state.page === "accueil" ? "page" : "false"}" data-page="accueil"><span>⌂</span> Accueil</button>
+      <button class="${state.page === "explorer" ? "active" : ""}" aria-current="${state.page === "explorer" ? "page" : "false"}" data-page="explorer"><span>⌕</span> Explorer</button>
+      <button class="${state.page === "bibliotheque" ? "active" : ""}" aria-current="${state.page === "bibliotheque" ? "page" : "false"}" data-page="bibliotheque"><span>▤</span> Ma bibliothèque</button>
+      <button class="${state.page === "artistes" || state.page === "artiste" ? "active" : ""}" aria-current="${state.page === "artistes" || state.page === "artiste" ? "page" : "false"}" data-page="artistes"><span>♫</span> Artistes</button>
     </nav>
     <div class="mm-sidebar-rule"></div>
     <div class="mm-sidebar-label">VOTRE MUSIQUE</div>
@@ -223,7 +231,7 @@ function renderHome() {
       ${state.page === "artiste" ? renderArtistProfile() : ""}
       ${state.page === "album" ? `<section class="mm-album-detail-head"><button data-page="artiste">← Retour au profil de ${escapeHtml(state.artistName)}</button><p class="mm-kicker">ALBUM / EP · ${escapeHtml(state.artistName)}</p><h1>${escapeHtml(state.albumName)}</h1></section>` : ""}
       <section class="mm-section mm-catalogue">${state.page === "studio" ? '<p class="mm-kicker">CATALOGUE DE L’ARTISTE</p>' : ""}
-        <div class="mm-section-head"><div><p class="mm-kicker">${state.page === "bibliotheque" ? "PERSONNEL" : "LE CATALOGUE"}</p><h2>${title}</h2><p class="mm-section-intro">${intro}</p></div>${state.page === "playlist" ? `<div class="mm-playlist-actions"><button data-rename-playlist>Renommer</button><button data-delete-playlist>Supprimer</button></div>` : state.page === "artiste" ? `<button class="mm-follow-artist ${state.followedArtists.includes(state.artistName) ? "following" : ""}" data-follow-artist>${state.followedArtists.includes(state.artistName) ? "✓ Suivi" : "+ Suivre l’artiste"}</button>` : ""}</div>
+        <div class="mm-section-head"><div><p class="mm-kicker">${state.page === "bibliotheque" ? "PERSONNEL" : "LE CATALOGUE"}</p><h2>${title}</h2><p class="mm-section-intro">${intro}</p></div>${state.page === "playlist" ? `<div class="mm-playlist-actions"><button data-rename-playlist>Renommer</button><button data-delete-playlist>Supprimer</button></div>` : state.page === "artiste" ? `<button class="mm-follow-artist ${state.followedArtists.includes(state.artistName) ? "following" : ""}" data-follow-artist aria-pressed="${state.followedArtists.includes(state.artistName) ? "true" : "false"}">${state.followedArtists.includes(state.artistName) ? "✓ Suivi" : "+ Suivre l’artiste"}</button>` : ""}</div>
         <div class="mm-filter-row">
           <div class="mm-filter-groups">
             <div class="mm-genre-chips">${genres.map(g => `<button class="${state.genre === g ? "selected" : ""}" data-genre="${escapeHtml(g)}">${escapeHtml(g)}</button>`).join("")}</div>
@@ -235,7 +243,7 @@ function renderHome() {
           <button class="mm-list-play" data-play="${escapeHtml(trackId(track))}">▶</button>
           <div class="mm-list-name"><strong>${escapeHtml(track.title)}</strong><small>${escapeHtml(track.artist || "Artiste mauritanien")}</small></div>
           <span class="mm-list-genre">${escapeHtml(track.genre || "Non classé")}${track.language ? ` · ${escapeHtml(track.language)}` : ""}</span>
-          <button class="mm-favorite ${isFavorite(track) ? "active" : ""}" data-favorite="${escapeHtml(trackId(track))}">${isFavorite(track) ? "♥" : "♡"}</button>
+          <button class="mm-favorite ${isFavorite(track) ? "active" : ""}" data-favorite="${escapeHtml(trackId(track))}" aria-label="${isFavorite(track) ? "Retirer des favoris" : "Ajouter aux favoris"}" aria-pressed="${isFavorite(track) ? "true" : "false"}">${isFavorite(track) ? "♥" : "♡"}</button>
           <button class="mm-add-playlist" data-add-playlist="${escapeHtml(trackId(track))}" aria-label="Ajouter à une playlist">＋</button>
         </div>`).join("")}</div>` : `<div class="mm-empty mm-empty-small"><p>${state.page === "bibliotheque" ? "Tes titres favoris apparaîtront ici." : "Aucun morceau ne correspond à cette recherche pour le moment."}</p>${state.page === "bibliotheque" ? '<button data-page="explorer">Explorer le catalogue</button>' : ""}</div>`}
       </section>
@@ -249,8 +257,11 @@ function renderPlayer() {
   const track = state.currentTrack;
   return `<div class="mm-player-bar">
     <div class="mm-now-playing">${track ? `<div class="mm-mini-cover">♪</div><div><strong>${escapeHtml(track.title)}</strong><small>${escapeHtml(track.artist)}</small></div><button class="mm-favorite ${isFavorite(track) ? "active" : ""}" data-favorite="${escapeHtml(trackId(track))}">${isFavorite(track) ? "♥" : "♡"}</button>` : `<div class="mm-mini-cover">♫</div><div><strong>Prêt à écouter ?</strong><small>Choisis un morceau du catalogue</small></div>`}</div>
-    <div class="mm-player-controls"><div class="mm-player-buttons"><button id="mm-previous" aria-label="Morceau précédent">|◀</button><button id="mm-play-toggle" aria-label="${isPlaying ? "Pause" : "Lecture"}">${isPlaying ? "Ⅱ" : "▶"}</button><button id="mm-next" aria-label="Morceau suivant">▶|</button></div><div class="mm-player-caption">${track ? escapeHtml(track.title) : "Mauritanian Music"}</div></div>
-    <div class="mm-player-volume"><span>♫</span><div class="mm-volume-line"></div></div>
+    <div class="mm-player-controls">
+      <div class="mm-player-buttons"><button id="mm-previous" aria-label="Morceau précédent">|◀</button><button id="mm-play-toggle" aria-label="${isPlaying ? "Mettre en pause" : "Reprendre la lecture"}" aria-pressed="${isPlaying ? "true" : "false"}">${isPlaying ? "Ⅱ" : "▶"}</button><button id="mm-next" aria-label="Morceau suivant">▶|</button></div>
+      <div class="mm-player-timeline"><span id="mm-current-time">0:00</span><input id="mm-seek" type="range" min="0" max="1000" value="0" aria-label="Position de lecture" ${track ? "" : "disabled"} /><span id="mm-duration">0:00</span></div>
+    </div>
+    <div class="mm-player-volume"><span>♫</span><input id="mm-volume" type="range" min="0" max="1" step="0.01" value="${audio.volume}" aria-label="Volume" /></div>
   </div>`;
 }
 function bindHomeEvents() {
@@ -310,6 +321,11 @@ function bindHomeEvents() {
     next?.setSelectionRange(pos, pos);
   });
   document.querySelector("#mm-play-toggle")?.addEventListener("click", togglePlayback);
+  document.querySelector("#mm-seek")?.addEventListener("input", event => {
+    if (Number.isFinite(audio.duration) && audio.duration > 0) audio.currentTime = (Number(event.target.value) / 1000) * audio.duration;
+  });
+  document.querySelector("#mm-volume")?.addEventListener("input", event => { audio.volume = Math.min(1, Math.max(0, Number(event.target.value))); });
+  updatePlayerTimeline();
 }
 function queueForCurrentPage() {
   if (state.page === "playlist") {
@@ -413,6 +429,20 @@ function addTrackToPlaylist(id) {
   state.page = "playlist";
   renderHome();
 }
+function updatePlayerTimeline() {
+  const seek = document.querySelector("#mm-seek");
+  const current = document.querySelector("#mm-current-time");
+  const duration = document.querySelector("#mm-duration");
+  if (!seek || !current || !duration) return;
+  const total = Number.isFinite(audio.duration) ? audio.duration : 0;
+  current.textContent = formatTime(audio.currentTime);
+  duration.textContent = formatTime(total);
+  seek.value = total > 0 ? String(Math.round((audio.currentTime / total) * 1000)) : "0";
+  seek.disabled = !state.currentTrack || total <= 0;
+}
+audio.addEventListener("timeupdate", updatePlayerTimeline);
+audio.addEventListener("loadedmetadata", updatePlayerTimeline);
+audio.addEventListener("durationchange", updatePlayerTimeline);
 audio.addEventListener("ended", () => {
   isPlaying = false;
   playNext();
@@ -421,12 +451,26 @@ audio.addEventListener("ended", () => {
 audio.addEventListener("pause", () => { isPlaying = false; });
 audio.addEventListener("play", () => { isPlaying = true; });
 
-async function loadTracks() {
-  try {
-    const response = await fetch("/api/tracks");
+async function fetchAllTracks() {
+  const tracks = [];
+  let cursor = "";
+  const seenCursors = new Set();
+  for (let page = 0; page < 1000; page += 1) {
+    const endpoint = cursor ? "/api/tracks?cursor=" + encodeURIComponent(cursor) : "/api/tracks";
+    const response = await fetch(endpoint);
     if (!response.ok) throw new Error("Catalogue indisponible");
     const data = await response.json();
-    state.tracks = Array.isArray(data.tracks) ? data.tracks : [];
+    if (Array.isArray(data.tracks)) tracks.push(...data.tracks);
+    if (!data.truncated) return tracks;
+    if (!data.cursor || seenCursors.has(data.cursor)) throw new Error("Pagination du catalogue invalide.");
+    seenCursors.add(data.cursor);
+    cursor = data.cursor;
+  }
+  throw new Error("Le catalogue dépasse la limite de pages autorisée.");
+}
+async function loadTracks() {
+  try {
+    state.tracks = await fetchAllTracks();
   } catch (error) { console.warn(error); }
 }
 
@@ -492,14 +536,20 @@ async function refreshAdminTracks() {
   const list = document.querySelector("#admin-track-list");
   if (!list) return;
   try {
-    const response = await fetch("/api/tracks");
-    const data = await response.json();
-    list.innerHTML = (data.tracks || []).map(track => `<div class="admin-track"><div><strong>${escapeHtml(track.title)}</strong><span>${escapeHtml(track.artist)} · ${escapeHtml(track.genre)}</span></div></div>`).join("") || '<p class="empty-state">Aucun morceau publié.</p>';
+    const tracks = await fetchAllTracks();
+    list.innerHTML = tracks.map(track => `<div class="admin-track"><div><strong>${escapeHtml(track.title)}</strong><span>${escapeHtml(track.artist)} · ${escapeHtml(track.genre)}</span></div></div>`).join("") || '<p class="empty-state">Aucun morceau publié.</p>';
   } catch { list.textContent = "Impossible de charger les morceaux."; }
 }
 function render() {
   if (location.hash === "#admin") renderAdmin();
   else renderHome();
+}
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/service-worker.js").catch(error => {
+      console.warn("Installation hors ligne indisponible :", error);
+    });
+  }, { once: true });
 }
 window.addEventListener("hashchange", render);
 loadTracks().then(() => { if (location.hash !== "#admin") renderHome(); });

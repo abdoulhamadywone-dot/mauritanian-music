@@ -1,0 +1,43 @@
+name: Quality checks
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, feature/spotify-experience-phase-1]
+
+permissions:
+  contents: read
+
+jobs:
+  database-migrations:
+    name: D1 migration integrity (SQLite)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Apply migrations and verify constraints
+        run: python scripts/test-migrations.py
+
+  frontend-build:
+    name: Frontend production build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install dependencies
+        run: npm install
+      - name: Check Worker JavaScript syntax
+        run: node --check src/worker.js
+      - name: Run Worker API regression tests
+        run: node --test scripts/test-worker.test.mjs
+      - name: Build production assets
+        run: npm run build

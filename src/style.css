@@ -471,3 +471,19 @@ body{background:#0b0d0c;color:#f6f3eb}
 .mm-studio-release-list small{color:#aaa494;font-size:10px}
 .mm-studio-release-icon{display:grid;place-items:center;width:34px;height:34px;border-radius:8px;background:#29271e;color:#e6b86b}
 @media(max-width:720px){.mm-studio-columns{grid-template-columns:1fr}.mm-studio-stats{gap:7px}.mm-studio-stats article{padding:12px}.mm-studio-stats span{font-size:10px}.mm-studio-stats strong{font-size:23px}.mm-studio-mark{width:48px;height:48px}.mm-studio-panel{padding:16px}}
+
+/* Familiar streaming controls: seek, elapsed time and volume */
+.mm-player-controls{min-width:0}
+.mm-player-timeline{display:grid;grid-template-columns:34px minmax(80px,1fr) 34px;align-items:center;gap:8px;width:min(100%,440px);margin:5px auto 0}
+.mm-player-timeline span{color:#96988d;font-size:9px;font-variant-numeric:tabular-nums}
+.mm-player-timeline span:last-child{text-align:right}
+.mm-player-timeline input,.mm-player-volume input{width:100%;height:4px;margin:0;accent-color:#d69a45;cursor:pointer}
+.mm-player-timeline input:disabled{cursor:default;opacity:.35}
+.mm-player-volume{display:flex;align-items:center;justify-content:flex-end;gap:10px}
+.mm-player-volume input{max-width:100px}
+@media(max-width:650px){
+ .mm-player-timeline{grid-template-columns:30px minmax(55px,1fr) 30px;gap:5px;margin-top:3px}
+ .mm-player-timeline span{font-size:8px}
+ .mm-player-volume{gap:5px}
+ .mm-player-volume input{max-width:58px}
+}

@@ -17,6 +17,18 @@ function safeKey(key) {
   return key.startsWith("tracks/") && !key.includes("..") && !key.startsWith("/");
 }
 
+function validSocialUrl(value, allowedHosts) {
+  if (!value) return true;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" &&
+      !url.username && !url.password &&
+      allowedHosts.includes(url.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
 function extensionFor(type) {
   return ({
     "audio/mpeg": "mp3",
@@ -60,10 +72,21 @@ export default {
     }
 
     if (url.pathname === "/api/health" && request.method === "GET") {
+      let d1Connected = false;
+      if (env.DB) {
+        try {
+          const result = await env.DB.prepare("SELECT 1 AS ok").first();
+          d1Connected = result?.ok === 1;
+        } catch {
+          d1Connected = false;
+        }
+      }
       return json({
         ok: true,
         service: "Mauritanian Music",
-        r2Configured: Boolean(env.MUSIC_STORE)
+        r2Configured: Boolean(env.MUSIC_STORE),
+        d1Configured: Boolean(env.DB),
+        d1Connected
       });
     }
 
@@ -72,30 +95,39 @@ export default {
     }
 
     if (url.pathname === "/api/tracks" && request.method === "GET") {
-      const listed = await env.MUSIC_STORE.list({ prefix: "tracks/", limit: 1000 });
+      const cursor = url.searchParams.get("cursor") || undefined;
+      const listed = await env.MUSIC_STORE.list({ prefix: "tracks/", limit: 1000, cursor });
       // R2 list entries do not reliably include custom metadata; read each
       // object's headers so the catalogue can display the title and artist.
-      const tracks = await Promise.all(listed.objects.map(async (object) => {
-        const stored = await env.MUSIC_STORE.head(object.key);
-        const metadata = stored?.customMetadata || object.customMetadata || {};
-        return {
-          key: object.key,
-          title: metadata.title || object.key.split("/").pop(),
-          artist: metadata.artist || "Artiste mauritanien",
-          genre: metadata.genre || "Non classé",
-          album: metadata.album || "",
-          language: metadata.language || "",
-          artistCity: metadata.artistCity || "",
-          artistBio: metadata.artistBio || "",
-          artistInstagram: metadata.artistInstagram || "",
-          artistYoutube: metadata.artistYoutube || "",
-          contentType: stored?.httpMetadata?.contentType || object.httpMetadata?.contentType || "audio/mpeg",
-          size: object.size,
-          uploaded: object.uploaded,
-          url: "/api/audio/" + object.key.split("/").map(encodeURIComponent).join("/")
-        };
-      }));
-      return json({ tracks, truncated: listed.truncated });
+      // Keep metadata lookups bounded: a full 1,000-object R2 page must not
+      // fan out 1,000 simultaneous HEAD requests from a single catalogue call.
+      const tracks = [];
+      const batchSize = 40;
+      for (let offset = 0; offset < listed.objects.length; offset += batchSize) {
+        const batch = listed.objects.slice(offset, offset + batchSize);
+        const resolved = await Promise.all(batch.map(async (object) => {
+          const stored = await env.MUSIC_STORE.head(object.key);
+          const metadata = stored?.customMetadata || object.customMetadata || {};
+          return {
+            key: object.key,
+            title: metadata.title || object.key.split("/").pop(),
+            artist: metadata.artist || "Artiste mauritanien",
+            genre: metadata.genre || "Non classé",
+            album: metadata.album || "",
+            language: metadata.language || "",
+            artistCity: metadata.artistCity || "",
+            artistBio: metadata.artistBio || "",
+            artistInstagram: metadata.artistInstagram || "",
+            artistYoutube: metadata.artistYoutube || "",
+            contentType: stored?.httpMetadata?.contentType || object.httpMetadata?.contentType || "audio/mpeg",
+            size: object.size,
+            uploaded: object.uploaded,
+            url: "/api/audio/" + object.key.split("/").map(encodeURIComponent).join("/")
+          };
+        }));
+        tracks.push(...resolved);
+      }
+      return json({ tracks, truncated: listed.truncated, cursor: listed.truncated ? listed.cursor : null });
     }
 
     if (url.pathname === "/api/upload" && request.method === "POST") {
@@ -127,6 +159,10 @@ export default {
       const artistYoutube = (request.headers.get("X-Artist-YouTube") || "").trim().slice(0, 300);
       if (!title || !artist) {
         return json({ error: "Le titre et le nom de l'artiste sont obligatoires." }, 400);
+      }
+      if (!validSocialUrl(artistInstagram, ["instagram.com", "www.instagram.com"]) ||
+          !validSocialUrl(artistYoutube, ["youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"])) {
+        return json({ error: "Utilise un lien HTTPS officiel Instagram pour Instagram et YouTube pour YouTube." }, 400);
       }
 
       const key = `tracks/${crypto.randomUUID()}.${extensionFor(contentType)}`;
