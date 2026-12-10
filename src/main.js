@@ -186,13 +186,16 @@ function renderHome() {
     title = "Résultats de recherche";
     intro = `Résultats pour « ${escapeHtml(state.query)} ».`;
   }
-  tracks = [...tracks].sort((a, b) => {
-    if (state.sortBy === "title") return String(a.title || "").localeCompare(String(b.title || ""), "fr", { sensitivity: "base" });
-    if (state.sortBy === "artist") return String(a.artist || "").localeCompare(String(b.artist || ""), "fr", { sensitivity: "base" });
-    const dateA = Date.parse(a.uploaded || a.createdAt || "") || 0;
-    const dateB = Date.parse(b.uploaded || b.createdAt || "") || 0;
-    return dateB - dateA;
-  });
+  // A playlist has a user-defined order: never apply the catalogue sort to it.
+  if (state.page !== "playlist") {
+    tracks = [...tracks].sort((a, b) => {
+      if (state.sortBy === "title") return String(a.title || "").localeCompare(String(b.title || ""), "fr", { sensitivity: "base" });
+      if (state.sortBy === "artist") return String(a.artist || "").localeCompare(String(b.artist || ""), "fr", { sensitivity: "base" });
+      const dateA = Date.parse(a.uploaded || a.createdAt || "") || 0;
+      const dateB = Date.parse(b.uploaded || b.createdAt || "") || 0;
+      return dateB - dateA;
+    });
+  }
   const genres = ["Tous", ...new Set(all.map(t => t.genre).filter(Boolean))];
   const languages = ["Toutes", ...new Set(all.map(t => t.language).filter(Boolean))];
   const artistGroups = artistNames.map(name => ({ name, count: all.filter(t => (t.artist || "Artiste mauritanien").trim() === name).length }));
