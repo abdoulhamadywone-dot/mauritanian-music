@@ -15,7 +15,7 @@ Mauritanian Music est une plateforme de streaming pensée pour mettre en avant l
 - Message de récupération avec bouton de nouvelle tentative lorsque le catalogue ne peut pas être chargé.
 - États vides adaptés aux favoris, playlists, artistes suivis, albums et résultats filtrés, avec raccourcis vers la bonne section.
 - Pages artistes avec ville, biographie, réseaux sociaux, morceaux et albums renseignés dans les métadonnées.
-- Bibliothèque personnelle sur l'appareil : favoris, playlists, historique récent et artistes suivis.
+- Bibliothèque personnelle sur l'appareil : favoris, playlists, historique récent et artistes suivis. Le volume du lecteur est également mémorisé sur l'appareil.
 - Interface responsive avec navigation adaptée aux téléphones.
 - Espace Studio Artiste en aperçu en lecture seule, construit à partir du catalogue réel.
 - Installation possible comme application web progressive (PWA). Le mode hors ligne conserve uniquement l'enveloppe de l'application ; l'écoute et le catalogue nécessitent une connexion.
