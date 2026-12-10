@@ -21,15 +21,24 @@ Existing album rows default to `published` to preserve their current meaning. Ex
 
 ## Current interface preview
 
-The listening app now includes a read-only Studio Artiste preview. It selects an artist from the published R2 catalogue and derives published-track, album/EP and language counts, plus a profile-completion checklist from actual metadata. It links to the artist's public profile and filters the catalogue to that artist.
+The listening app includes a read-only Studio Artiste preview. It selects an artist from the published R2 catalogue and derives published-track, album/EP and language counts, plus a profile-completion checklist from actual metadata. It links to the artist's public profile and filters the catalogue to that artist.
 
-The preview deliberately has no edit, publish, delete, or account controls. It is not authentication and does not grant ownership. These actions remain disabled until secure account sessions, membership checks and protected Worker routes exist.
+The preview deliberately has no edit, publish, delete, or account controls. It is not authentication and does not grant ownership. These actions remain disabled until secure account sessions, membership checks, email delivery, protected Worker routes, and automated authorization tests exist.
 
-## Not active yet
+## Current technical status
 
-This migration is a data-model preparation only. The Worker currently has no D1 binding, no artist account login, no release CRUD endpoints, no scheduler, and no verification-review interface. Do not expose the release status fields as editable until authentication, ownership checks, validation, audit logging and the corresponding API routes have been implemented and tested.
+- The Wrangler configuration on the development branch declares the Cloudflare D1 database as binding `DB`.
+- The Worker health route can report whether the binding exists and whether a simple D1 query succeeds.
+- Migrations 0001–0003 are present and pass local SQLite integrity tests.
+- The remote D1 migrations have not yet been applied.
+- No artist account login, release CRUD endpoints, release scheduler, or verification-review interface is active.
+- The public catalogue and audio delivery continue to use R2. No R2 audio objects have been moved or deleted.
 
-Apply migrations in this order after D1 is created and bound as `DB`:
+Do not expose release status fields as editable until authentication, ownership checks, validation, audit logging and the corresponding API routes have been implemented and tested.
+
+After the PR is merged, apply migrations in this order using the guarded manual GitHub Actions workflow:
 1. `0001_catalogue_and_community.sql`
 2. `0002_identity_and_artist_ownership.sql`
 3. `0003_artist_studio_and_releases.sql`
+
+The workflow requires Cloudflare Actions secrets and an exact database-ID confirmation. It applies schema only; it does not deploy the Worker or import the existing R2 catalogue.
