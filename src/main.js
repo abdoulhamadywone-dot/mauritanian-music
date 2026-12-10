@@ -230,6 +230,28 @@ function renderHome() {
   }).sort((a, b) => b.score - a.score || String(a.track.title).localeCompare(String(b.track.title)))
     .slice(0, 4).map(item => item.track);
   const recentTracks = state.recentlyPlayed.map(id => all.find(track => String(trackId(track)) === String(id))).filter(Boolean).slice(0, 4);
+  let emptyMessage = "Aucun morceau ne correspond à cette recherche pour le moment.";
+  let emptyAction = "";
+  if (state.page === "bibliotheque") {
+    emptyMessage = "Tes titres favoris apparaîtront ici.";
+    emptyAction = '<button type="button" data-page="explorer">Explorer le catalogue</button>';
+  } else if (state.page === "playlist") {
+    emptyMessage = "Cette playlist est vide. Ajoute des morceaux depuis le catalogue.";
+    emptyAction = '<button type="button" data-page="explorer">Découvrir des morceaux</button>';
+  } else if (state.page === "artistes-suivis") {
+    emptyMessage = "Tu ne suis pas encore d’artiste. Découvre la scène musicale mauritanienne.";
+    emptyAction = '<button type="button" data-page="artistes">Découvrir les artistes</button>';
+  } else if (state.page === "studio") {
+    emptyMessage = "Aucun morceau publié pour cet artiste pour le moment.";
+  } else if (state.page === "artiste") {
+    emptyMessage = "Aucun morceau disponible pour cet artiste pour le moment.";
+  } else if (state.page === "album") {
+    emptyMessage = "Aucun morceau disponible dans cet album pour le moment.";
+  } else if (state.query || state.genre !== "Tous" || state.language !== "Toutes") {
+    emptyMessage = "Aucun résultat. Essaie d’autres mots ou réinitialise les filtres.";
+    emptyAction = '<button type="button" data-clear-filters>Effacer les filtres</button>';
+  }
+  const emptyCatalogueMarkup = `<div class="mm-empty mm-empty-small"><p>${emptyMessage}</p>${emptyAction}</div>`;
   app.innerHTML = `<div class="mm-app">
     ${renderNav()}
     <main class="mm-main">
@@ -281,7 +303,7 @@ function renderHome() {
           <span class="mm-list-genre">${escapeHtml(track.genre || "Non classé")}${track.language ? ` · ${escapeHtml(track.language)}` : ""}</span>
           <button class="mm-favorite ${isFavorite(track) ? "active" : ""}" data-favorite="${escapeHtml(trackId(track))}" aria-label="${isFavorite(track) ? "Retirer des favoris" : "Ajouter aux favoris"}" aria-pressed="${isFavorite(track) ? "true" : "false"}">${isFavorite(track) ? "♥" : "♡"}</button>
           ${state.page === "playlist" ? `<button class="mm-add-playlist mm-remove-playlist" data-remove-playlist="${escapeHtml(trackId(track))}" aria-label="Retirer de cette playlist">−</button>` : `<button class="mm-add-playlist" data-add-playlist="${escapeHtml(trackId(track))}" aria-label="Ajouter à une playlist">＋</button>`}
-        </div>`).join("")}</div>` : `<div class="mm-empty mm-empty-small"><p>${state.page === "bibliotheque" ? "Tes titres favoris apparaîtront ici." : "Aucun morceau ne correspond à cette recherche pour le moment."}</p>${state.page === "bibliotheque" ? '<button data-page="explorer">Explorer le catalogue</button>' : ""}</div>`}
+        </div>`).join("")}</div>` : emptyCatalogueMarkup}
       </section>
       <footer class="mm-footer"><span>MAURITANIAN MUSIC</span><span>Une scène. Plusieurs langues. Une identité musicale.</span><span>© 2026</span></footer>
     </main>
