@@ -1,4 +1,4 @@
-const CACHE_NAME = "mauritanian-music-shell-v2";
+const CACHE_NAME = "mauritanian-music-shell-v3";
 const APP_SHELL = ["/", "/manifest.webmanifest", "/favicon.svg"];
 
 self.addEventListener("install", event => {
@@ -29,9 +29,11 @@ self.addEventListener("fetch", event => {
   // Never cache catalogue, account, upload, or audio API responses.
   if (url.pathname.startsWith("/api/")) return;
 
+  // Always ask the server first for the document so a new release is visible
+  // on the next navigation; use the cached shell only when offline.
   if (request.mode === "navigate") {
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: "no-cache" })
         .then(response => {
           if (response.ok) {
             const copy = response.clone();
@@ -47,16 +49,15 @@ self.addEventListener("fetch", event => {
   const isAppAsset = ["script", "style", "image", "font"].includes(request.destination);
   if (!isAppAsset) return;
 
+  // Network-first keeps the installed app current; cached assets are an
+  // offline fallback, not a reason to serve an older release while online.
   event.respondWith(
-    caches.match(request).then(cached => {
-      const fresh = fetch(request).then(response => {
-        if (response.ok && response.type === "basic") {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
-        }
-        return response;
-      });
-      return cached || fresh.catch(() => Response.error());
-    })
+    fetch(request, { cache: "no-cache" }).then(response => {
+      if (response.ok && response.type === "basic") {
+        const copy = response.clone();
+        caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
+      }
+      return response;
+    }).catch(async () => (await caches.match(request)) || Response.error())
   );
 });
