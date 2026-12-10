@@ -17,11 +17,13 @@ function safeKey(key) {
   return key.startsWith("tracks/") && !key.includes("..") && !key.startsWith("/");
 }
 
-function validOptionalHttpsUrl(value) {
+function validSocialUrl(value, allowedHosts) {
   if (!value) return true;
   try {
     const url = new URL(value);
-    return url.protocol === "https:" && Boolean(url.hostname);
+    return url.protocol === "https:" &&
+      !url.username && !url.password &&
+      allowedHosts.includes(url.hostname.toLowerCase());
   } catch {
     return false;
   }
@@ -158,8 +160,9 @@ export default {
       if (!title || !artist) {
         return json({ error: "Le titre et le nom de l'artiste sont obligatoires." }, 400);
       }
-      if (!validOptionalHttpsUrl(artistInstagram) || !validOptionalHttpsUrl(artistYoutube)) {
-        return json({ error: "Les liens Instagram et YouTube doivent utiliser une adresse HTTPS valide." }, 400);
+      if (!validSocialUrl(artistInstagram, ["instagram.com", "www.instagram.com"]) ||
+          !validSocialUrl(artistYoutube, ["youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"])) {
+        return json({ error: "Utilise un lien HTTPS officiel Instagram pour Instagram et YouTube pour YouTube." }, 400);
       }
 
       const key = `tracks/${crypto.randomUUID()}.${extensionFor(contentType)}`;
