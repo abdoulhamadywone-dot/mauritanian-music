@@ -11,6 +11,7 @@ const state = {
   studioArtistName: "",
   selectedPlaylistId: "",
   tracks: [],
+  catalogueError: false,
   currentTrack: null,
   queue: [],
   favorites: readStore("mm_favorites", []),
@@ -235,6 +236,7 @@ function renderHome() {
         <label class="mm-search"><span>⌕</span><input id="mm-search-input" type="search" placeholder="Que veux-tu écouter ?" value="${escapeHtml(state.query)}"></label>
         <button class="mm-admin-pill" data-page="studio">Studio Artiste ↗</button>
       </header>
+      ${state.catalogueError ? `<div class="mm-catalogue-error" role="alert"><div><strong>Connexion au catalogue impossible.</strong><p>Vérifie ta connexion Internet puis réessaie.</p></div><button type="button" data-retry-catalogue>Réessayer</button></div>` : ""}
       ${state.page === "studio" ? studioPanel : ""}
       ${state.page === "accueil" && !state.query ? `<section class="mm-welcome">
         <div><p class="mm-kicker">BIENVENUE SUR MAURITANIAN MUSIC</p>
@@ -307,6 +309,7 @@ function bindHomeEvents() {
     renderHome();
   }));
   document.querySelectorAll("[data-share-track]").forEach(button => button.addEventListener("click", () => shareTrack(button.dataset.shareTrack)));
+  document.querySelector("[data-retry-catalogue]")?.addEventListener("click", retryCatalogue);
   document.querySelectorAll("[data-add-playlist]").forEach(button => button.addEventListener("click", () => addTrackToPlaylist(button.dataset.addPlaylist)));
   document.querySelectorAll("[data-remove-playlist]").forEach(button => button.addEventListener("click", () => removeTrackFromPlaylist(button.dataset.removePlaylist)));
   document.querySelector("#mm-studio-artist")?.addEventListener("change", event => {
@@ -572,7 +575,17 @@ async function fetchAllTracks() {
 async function loadTracks() {
   try {
     state.tracks = await fetchAllTracks();
-  } catch (error) { console.warn(error); }
+    state.catalogueError = false;
+  } catch (error) {
+    state.catalogueError = true;
+    console.warn(error);
+  }
+}
+async function retryCatalogue() {
+  const button = document.querySelector("[data-retry-catalogue]");
+  if (button) { button.disabled = true; button.textContent = "Chargement…"; }
+  await loadTracks();
+  renderHome();
 }
 
 async function renderAdmin() {
