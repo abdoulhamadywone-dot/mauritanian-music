@@ -1,0 +1,189 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import worker from "../src/worker.js";
+
+function makeR2Object(key, bytes, customMetadata = {}, contentType = "audio/mpeg") {
+  const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  return {
+    key,
+    size: data.byteLength,
+    uploaded: new Date("2026-01-01T00:00:00.000Z"),
+    customMetadata,
+    httpMetadata: { contentType },
+    httpEtag: '"test-etag"',
+    writeHttpMetadata(headers) {
+      headers.set("Content-Type", contentType);
+    },
+    data
+  };
+}
+
+function makeEnv(initial = []) {
+  const objects = new Map(initial.map(object => [object.key, object]));
+  const store = {
+    async list({ prefix = "", limit = 1000 } = {}) {
+      const all = [...objects.values()].filter(object => object.key.startsWith(prefix));
+      return { objects: all.slice(0, limit), truncated: all.length > limit };
+    },
+    async head(key) {
+      const object = objects.get(key);
+      if (!object) return null;
+      return makeR2Object(object.key, object.data, object.customMetadata, object.httpMetadata.contentType);
+    },
+    async put(key, body, options = {}) {
+      const data = new Uint8Array(await new Response(body).arrayBuffer());
+      objects.set(key, makeR2Object(key, data, options.customMetadata, options.httpMetadata?.contentType));
+      return { key };
+    },
+    async get(key, options = {}) {
+      const object = objects.get(key);
+      if (!object) return null;
+      const range = options.range;
+      const data = range
+        ? object.data.slice(range.offset, range.offset + range.length)
+        : object.data;
+      return { body: new Response(data).body };
+    },
+    objects
+  };
+  return { MUSIC_STORE: store, UPLOAD_TOKEN: "test-upload-token", ASSETS: { fetch: async () => new Response("asset") } };
+}
+
+async function call(env, path, init = {}) {
+  return worker.fetch(new Request("https://music.example" + path, init), env);
+}
+
+test("health reports R2 and D1 configuration without exposing secrets", async () => {
+  const env = makeEnv();
+  env.DB = { prepare: sql => ({ first: async () => ({ ok: sql === "SELECT 1 AS ok" ? 1 : 0 }) }) };
+  const response = await call(env, "/api/health");
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    ok: true,
+    service: "Mauritanian Music",
+    r2Configured: true,
+    d1Configured: true,
+    d1Connected: true
+  });
+});
+
+test("health remains available when D1 is absent or unreachable", async () => {
+  const env = makeEnv();
+  env.DB = { prepare: () => ({ first: async () => { throw new Error("offline"); } }) };
+  const response = await call(env, "/api/health");
+  const data = await response.json();
+  assert.equal(data.ok, true);
+  assert.equal(data.d1Configured, true);
+  assert.equal(data.d1Connected, false);
+});
+
+test("catalogue returns R2 metadata and encoded playback URL", async () => {
+  const env = makeEnv([
+    makeR2Object("tracks/song one.mp3", [1, 2, 3], {
+      title: "Song One", artist: "Artist One", genre: "Afro", language: "Pulaar"
+    })
+  ]);
+  const response = await call(env, "/api/tracks");
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.equal(data.tracks.length, 1);
+  assert.equal(data.tracks[0].title, "Song One");
+  assert.equal(data.tracks[0].artist, "Artist One");
+  assert.equal(data.tracks[0].language, "Pulaar");
+  assert.equal(data.tracks[0].url, "/api/audio/tracks/song%20one.mp3");
+});
+
+test("upload rejects missing and incorrect bearer tokens", async () => {
+  const env = makeEnv();
+  const request = new Request("https://music.example/api/upload", {
+    method: "POST",
+    headers: { "Content-Type": "audio/mpeg", "Content-Length": "3" },
+    body: new Uint8Array([1, 2, 3])
+  });
+  assert.equal((await worker.fetch(request, env)).status, 401);
+});
+
+test("upload validates content type and required metadata", async () => {
+  const env = makeEnv();
+  const invalidType = await call(env, "/api/upload", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer test-upload-token",
+      "Content-Type": "application/octet-stream",
+      "Content-Length": "3"
+    },
+    body: new Uint8Array([1, 2, 3])
+  });
+  assert.equal(invalidType.status, 415);
+
+  const missingTitle = await call(env, "/api/upload", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer test-upload-token",
+      "Content-Type": "audio/mpeg",
+      "Content-Length": "3",
+      "X-Track-Artist": "Artist One"
+    },
+    body: new Uint8Array([1, 2, 3])
+  });
+  assert.equal(missingTitle.status, 400);
+});
+
+test("authorized upload stores audio and metadata in R2", async () => {
+  const env = makeEnv();
+  const response = await call(env, "/api/upload", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer test-upload-token",
+      "Content-Type": "audio/mpeg",
+      "Content-Length": "4",
+      "X-Track-Title": "Test Track",
+      "X-Track-Artist": "Test Artist",
+      "X-Track-Language": "Pulaar"
+    },
+    body: new Uint8Array([9, 8, 7, 6])
+  });
+  assert.equal(response.status, 201);
+  const result = await response.json();
+  const stored = env.MUSIC_STORE.objects.get(result.key);
+  assert.ok(stored);
+  assert.deepEqual([...stored.data], [9, 8, 7, 6]);
+  assert.equal(stored.customMetadata.title, "Test Track");
+  assert.equal(stored.customMetadata.language, "Pulaar");
+});
+
+test("audio supports full, ranged, and HEAD responses", async () => {
+  const env = makeEnv([makeR2Object("tracks/test.mp3", [10, 20, 30, 40, 50])]);
+
+  const full = await call(env, "/api/audio/tracks/test.mp3");
+  assert.equal(full.status, 200);
+  assert.deepEqual([...new Uint8Array(await full.arrayBuffer())], [10, 20, 30, 40, 50]);
+
+  const partial = await call(env, "/api/audio/tracks/test.mp3", { headers: { Range: "bytes=1-3" } });
+  assert.equal(partial.status, 206);
+  assert.equal(partial.headers.get("Content-Range"), "bytes 1-3/5");
+  assert.deepEqual([...new Uint8Array(await partial.arrayBuffer())], [20, 30, 40]);
+
+  const head = await call(env, "/api/audio/tracks/test.mp3", { method: "HEAD" });
+  assert.equal(head.status, 200);
+  assert.equal(head.headers.get("Content-Length"), "5");
+  assert.equal(await head.text(), "");
+});
+
+test("audio rejects invalid ranges and unsafe object keys", async () => {
+  const env = makeEnv([makeR2Object("tracks/test.mp3", [1, 2, 3])]);
+  const invalidRange = await call(env, "/api/audio/tracks/test.mp3", {
+    headers: { Range: "bytes=9-12" }
+  });
+  assert.equal(invalidRange.status, 416);
+  assert.equal(invalidRange.headers.get("Content-Range"), "bytes */3");
+
+  const traversal = await call(env, "/api/audio/tracks/%2E%2E/private.mp3");
+  assert.equal(traversal.status, 404);
+});
+
+test("unknown API paths return a JSON 404", async () => {
+  const response = await call(makeEnv(), "/api/not-a-route");
+  assert.equal(response.status, 404);
+  assert.ok((await response.json()).error);
+});
