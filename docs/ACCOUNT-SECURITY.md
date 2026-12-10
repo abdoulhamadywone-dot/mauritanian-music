@@ -2,7 +2,7 @@
 
 ## Current status
 
-The D1 migration `0002_identity_and_artist_ownership.sql` prepares the data model for user accounts, sessions, email verification, password reset, artist ownership, invitations, and a minimal security audit trail.
+The D1 migrations prepare the data model for user accounts, sessions, email verification, password reset, artist ownership, invitations, release management, and a minimal security audit trail. The development-branch Wrangler configuration declares D1 as `DB`, but the remote migrations have not yet been applied.
 
 **This is not a working login system.** The application must not claim that users can register, sign in, or edit an artist profile until server-side authentication and authorization routes have been implemented, configured, and tested.
 
@@ -25,8 +25,8 @@ The D1 migration `0002_identity_and_artist_ownership.sql` prepares the data mode
 
 ## Required rollout before enabling accounts
 
-1. Create and bind Cloudflare D1 as `DB`.
-2. Apply migration 0001, then migration 0002.
+1. Merge the reviewed development PR only after the complete feature batch and CI checks are ready.
+2. Apply D1 migrations 0001, 0002, and 0003 to the intended remote database using the guarded manual GitHub Actions workflow. The workflow requires the Cloudflare account ID and a D1-scoped API token in GitHub Actions secrets, plus a matching database-ID confirmation.
 3. Implement and test account routes, cookie sessions, CSRF, rate limits, verification and reset delivery.
 4. Configure an email delivery provider and store its API credential as a Worker secret, never in source code.
 5. Implement artist membership checks for every profile, album, and track write route.
