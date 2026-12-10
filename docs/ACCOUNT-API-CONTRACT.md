@@ -112,4 +112,4 @@ Verification, password reset, and invitations require a configured email provide
 
 ## Existing platform compatibility
 
-R2 audio objects and current playback URLs must remain unchanged. The current admin upload-token flow must not be silently replaced until artist upload authorization is complete and tested. D1 is not yet bound in the current Worker configuration, so this contract does not activate account functionality.
+R2 audio objects and current playback URLs must remain unchanged. The current admin upload-token flow must not be silently replaced until artist upload authorization is complete and tested. The development branch declares D1 as the `DB` binding, but that configuration has not been deployed to the live Worker and the remote migrations have not been applied. This contract does not activate account functionality.
