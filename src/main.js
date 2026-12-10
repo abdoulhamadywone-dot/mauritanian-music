@@ -72,6 +72,7 @@ function trackCard(track, index) {
     <div class="mm-track-details">
       <button class="mm-track-title" data-play="${id}">${escapeHtml(track.title)}</button>
       <p>${escapeHtml(track.artist || "Artiste mauritanien")}</p>
+      <button class="mm-share-track" data-share-track="${id}">Partager ↗</button>
       <div class="mm-track-meta"><span>${escapeHtml(track.genre || "Non classé")}${track.language ? ` · ${escapeHtml(track.language)}` : ""}</span>
       <button class="mm-favorite ${isFavorite(track) ? "active" : ""}" data-favorite="${id}" aria-label="${isFavorite(track) ? "Retirer des favoris" : "Ajouter aux favoris"}" aria-pressed="${isFavorite(track) ? "true" : "false"}">${isFavorite(track) ? "♥" : "♡"}</button></div>
     </div>
@@ -243,7 +244,7 @@ function renderHome() {
         </div>
         ${tracks.length ? `<div class="mm-track-list"><div class="mm-list-heading"><span>#</span><span>TITRE</span><span>GENRE / LANGUE</span><span>FAVORI</span><span>PLAYLIST</span></div>${tracks.map((track, index) => `<div class="mm-list-row">
           <button class="mm-list-play" data-play="${escapeHtml(trackId(track))}">▶</button>
-          <div class="mm-list-name"><strong>${escapeHtml(track.title)}</strong><small>${escapeHtml(track.artist || "Artiste mauritanien")}</small></div>
+          <div class="mm-list-name"><strong>${escapeHtml(track.title)}</strong><small>${escapeHtml(track.artist || "Artiste mauritanien")}</small><button class="mm-share-track" data-share-track="${escapeHtml(trackId(track))}">Partager ↗</button></div>
           <span class="mm-list-genre">${escapeHtml(track.genre || "Non classé")}${track.language ? ` · ${escapeHtml(track.language)}` : ""}</span>
           <button class="mm-favorite ${isFavorite(track) ? "active" : ""}" data-favorite="${escapeHtml(trackId(track))}" aria-label="${isFavorite(track) ? "Retirer des favoris" : "Ajouter aux favoris"}" aria-pressed="${isFavorite(track) ? "true" : "false"}">${isFavorite(track) ? "♥" : "♡"}</button>
           ${state.page === "playlist" ? `<button class="mm-add-playlist mm-remove-playlist" data-remove-playlist="${escapeHtml(trackId(track))}" aria-label="Retirer de cette playlist">−</button>` : `<button class="mm-add-playlist" data-add-playlist="${escapeHtml(trackId(track))}" aria-label="Ajouter à une playlist">＋</button>`}
@@ -276,6 +277,7 @@ function bindHomeEvents() {
     state.language = "Toutes";
     renderHome();
   }));
+  document.querySelectorAll("[data-share-track]").forEach(button => button.addEventListener("click", () => shareTrack(button.dataset.shareTrack)));
   document.querySelectorAll("[data-add-playlist]").forEach(button => button.addEventListener("click", () => addTrackToPlaylist(button.dataset.addPlaylist)));
   document.querySelectorAll("[data-remove-playlist]").forEach(button => button.addEventListener("click", () => removeTrackFromPlaylist(button.dataset.removePlaylist)));
   document.querySelector("#mm-studio-artist")?.addEventListener("change", event => {
@@ -445,6 +447,29 @@ function deletePlaylist() {
   saveStore("mm_playlists", state.playlists);
   renderHome();
 }
+async function shareTrack(id) {
+  const track = state.tracks.find(item => String(trackId(item)) === String(id));
+  if (!track) return;
+  const url = new URL(location.href);
+  url.hash = "";
+  url.search = "";
+  url.searchParams.set("track", String(trackId(track)));
+  const shareData = { title: `${track.title} — ${track.artist || "Mauritanian Music"}`, text: `Écoute ${track.title} sur Mauritanian Music.`, url: url.toString() };
+  try {
+    if (navigator.share) {
+      await navigator.share(shareData);
+      return;
+    }
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(shareData.url);
+      alert("Lien du morceau copié. Tu peux maintenant le partager.");
+      return;
+    }
+    prompt("Copie ce lien pour partager le morceau :", shareData.url);
+  } catch (error) {
+    if (error?.name !== "AbortError") prompt("Copie ce lien pour partager le morceau :", shareData.url);
+  }
+}
 function removeTrackFromPlaylist(id) {
   const playlist = state.playlists.find(item => item.id === state.selectedPlaylistId);
   if (!playlist) return;
@@ -597,5 +622,16 @@ if ("serviceWorker" in navigator) {
   }, { once: true });
 }
 window.addEventListener("hashchange", render);
-loadTracks().then(() => { if (location.hash !== "#admin") renderHome(); });
+loadTracks().then(() => {
+  if (location.hash === "#admin") return;
+  const sharedTrackId = new URLSearchParams(location.search).get("track");
+  const sharedTrack = sharedTrackId ? state.tracks.find(track => String(trackId(track)) === String(sharedTrackId)) : null;
+  if (sharedTrack) {
+    state.currentTrack = sharedTrack;
+    state.queue = state.tracks;
+    state.page = "explorer";
+    audio.src = sharedTrack.url;
+  }
+  renderHome();
+});
 render();
