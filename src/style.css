@@ -521,3 +521,10 @@ body{background:#0b0d0c;color:#f6f3eb}
 /* Personal discovery recommendations */
 .mm-recommendation-section{border-top:1px solid #292d25}
 .mm-recommendation-section .mm-section-intro{max-width:620px}
+
+
+/* Catalogue sorting controls */
+.mm-catalogue-tools{display:flex;align-items:center;gap:9px;color:#92958a;font-size:10px}
+.mm-catalogue-tools select{padding:8px 10px;border:1px solid #45483e;border-radius:18px;background:#151812;color:#e6dfd0;font-size:10px;cursor:pointer}
+.mm-catalogue-tools select:focus-visible{outline:2px solid #e6b86b;outline-offset:2px}
+@media(max-width:650px){.mm-catalogue-tools{width:100%;justify-content:flex-start;flex-wrap:wrap}.mm-catalogue-tools .mm-result-count{margin-left:auto}}
