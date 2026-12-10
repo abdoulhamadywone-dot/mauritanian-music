@@ -162,6 +162,46 @@ test("authorized upload stores audio and metadata in R2", async () => {
   assert.equal(stored.customMetadata.language, "Pulaar");
 });
 
+
+test("upload rejects unsafe public artist profile links", async () => {
+  const env = makeEnv();
+  const response = await call(env, "/api/upload", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer test-upload-token",
+      "Content-Type": "audio/mpeg",
+      "Content-Length": "3",
+      "X-Track-Title": "Test Track",
+      "X-Track-Artist": "Test Artist",
+      "X-Artist-Instagram": "javascript:alert(1)"
+    },
+    body: new Uint8Array([1, 2, 3])
+  });
+  assert.equal(response.status, 400);
+  assert.equal(env.MUSIC_STORE.objects.size, 0);
+});
+
+test("upload accepts secure HTTPS artist profile links", async () => {
+  const env = makeEnv();
+  const response = await call(env, "/api/upload", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer test-upload-token",
+      "Content-Type": "audio/mpeg",
+      "Content-Length": "3",
+      "X-Track-Title": "Test Track",
+      "X-Track-Artist": "Test Artist",
+      "X-Artist-Instagram": "https://instagram.com/example",
+      "X-Artist-YouTube": "https://youtube.com/@example"
+    },
+    body: new Uint8Array([1, 2, 3])
+  });
+  assert.equal(response.status, 201);
+  const stored = env.MUSIC_STORE.objects.values().next().value;
+  assert.equal(stored.customMetadata.artistInstagram, "https://instagram.com/example");
+  assert.equal(stored.customMetadata.artistYoutube, "https://youtube.com/@example");
+});
+
 test("audio supports full, ranged, and HEAD responses", async () => {
   const env = makeEnv([makeR2Object("tracks/test.mp3", [10, 20, 30, 40, 50])]);
 
