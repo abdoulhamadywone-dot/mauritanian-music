@@ -269,7 +269,7 @@ function renderHome() {
             <div class="mm-genre-chips">${genres.map(g => `<button class="${state.genre === g ? "selected" : ""}" data-genre="${escapeHtml(g)}">${escapeHtml(g)}</button>`).join("")}</div>
             <div class="mm-genre-chips mm-language-chips">${languages.map(language => `<button class="${state.language === language ? "selected" : ""}" data-language="${escapeHtml(language)}">${escapeHtml(language)}</button>`).join("")}</div>
           </div>
-          <div class="mm-catalogue-tools"><label for="mm-sort-tracks">Trier par</label><select id="mm-sort-tracks"><option value="recent" ${state.sortBy === "recent" ? "selected" : ""}>Plus récents</option><option value="title" ${state.sortBy === "title" ? "selected" : ""}>Titre A–Z</option><option value="artist" ${state.sortBy === "artist" ? "selected" : ""}>Artiste A–Z</option></select><span class="mm-result-count">${tracks.length} morceau${tracks.length > 1 ? "x" : ""}</span></div>
+          <div class="mm-catalogue-tools"><label for="mm-sort-tracks">Trier par</label><select id="mm-sort-tracks"><option value="recent" ${state.sortBy === "recent" ? "selected" : ""}>Plus récents</option><option value="title" ${state.sortBy === "title" ? "selected" : ""}>Titre A–Z</option><option value="artist" ${state.sortBy === "artist" ? "selected" : ""}>Artiste A–Z</option></select><span class="mm-result-count">${tracks.length} morceau${tracks.length > 1 ? "x" : ""}</span>${state.query || state.genre !== "Tous" || state.language !== "Toutes" ? '<button type="button" class="mm-clear-filters" data-clear-filters>Effacer les filtres ×</button>' : ""}</div>
         </div>
         ${tracks.length ? `<div class="mm-track-list"><div class="mm-list-heading"><span>#</span><span>TITRE</span><span>GENRE / LANGUE</span><span>FAVORI</span><span>PLAYLIST</span></div>${tracks.map((track, index) => `<div class="mm-list-row">
           <button class="mm-list-play" data-play="${escapeHtml(trackId(track))}">▶</button>
@@ -336,6 +336,7 @@ function bindHomeEvents() {
   }));
   document.querySelectorAll("[data-genre]").forEach(button => button.addEventListener("click", () => { state.genre = button.dataset.genre; renderHome(); }));
   document.querySelectorAll("[data-language]").forEach(button => button.addEventListener("click", () => { state.language = button.dataset.language; renderHome(); }));
+  document.querySelector("[data-clear-filters]")?.addEventListener("click", () => { state.query = ""; state.genre = "Tous"; state.language = "Toutes"; state.page = "explorer"; renderHome(); });
   document.querySelector("#mm-sort-tracks")?.addEventListener("change", event => { state.sortBy = event.target.value; renderHome(); });
   document.querySelectorAll("[data-play]").forEach(button => button.addEventListener("click", () => playTrack(button.dataset.play)));
   document.querySelectorAll("[data-favorite]").forEach(button => button.addEventListener("click", () => toggleFavorite(button.dataset.favorite)));
