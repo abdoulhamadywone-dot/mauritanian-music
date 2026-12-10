@@ -9,6 +9,7 @@ Mauritanian Music est une plateforme de streaming pensée pour mettre en avant l
 - Catalogue public alimenté par les morceaux publiés dans Cloudflare R2, avec pagination pour les catalogues dépassant 1 000 titres.
 - Lecture audio intégrée avec lecture en continu, commandes du lecteur, lecture aléatoire, répétition d'un morceau et prise en charge des requêtes HTTP Range.
 - Playlists locales avec création, renommage, suppression et retrait de morceaux.
+- Partage d'un morceau avec un lien direct qui ouvre sa fiche dans le lecteur de la plateforme.
 - Recherche et filtres par genre et langue.
 - Pages artistes avec ville, biographie, réseaux sociaux, morceaux et albums renseignés dans les métadonnées.
 - Bibliothèque personnelle sur l'appareil : favoris, playlists, historique récent et artistes suivis.
