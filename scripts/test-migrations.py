@@ -17,6 +17,7 @@ MIGRATIONS = [
     ROOT / "migrations/0006_oauth_identities.sql",
     ROOT / "migrations/0007_distribution.sql",
     ROOT / "migrations/0008_artist_links.sql",
+    ROOT / "migrations/0009_payout_methods.sql",
 ]
 
 
@@ -56,7 +57,7 @@ def main():
         "artist_verification_requests", "rate_limits",
         "monetisation_settings", "listen_tickets", "device_daily_counters",
         "track_listens_daily", "ad_campaigns", "ad_tickets",
-        "ad_impressions_daily", "artist_payouts", "user_identities", "distribution_requests",
+        "ad_impressions_daily", "artist_payouts", "user_identities", "distribution_requests", "artist_payout_methods",
     }
     require(expected_tables <= tables, "One or more expected tables are missing")
 
@@ -303,6 +304,33 @@ def main():
         "Campaign deletion did not cascade to its impressions",
     )
     print("PASS monetisation constraints (impression cap, kinds, payouts, cascades)")
+
+    db.execute(
+        "INSERT INTO artists (id, slug, display_name) VALUES (?, ?, ?)",
+        ("artist-pay", "artist-pay", "Artist Pay"),
+    )
+    db.execute(
+        "INSERT INTO artist_payout_methods (artist_id, provider, phone, holder_name) VALUES (?, ?, ?, ?)",
+        ("artist-pay", "bankily", "22123456", "Artist Pay"),
+    )
+    expect_integrity_error(
+        db,
+        "UPDATE artist_payout_methods SET provider = 'paypal' WHERE artist_id = 'artist-pay'",
+    )
+    expect_integrity_error(
+        db,
+        "UPDATE artist_payout_methods SET phone = '1234567' WHERE artist_id = 'artist-pay'",
+    )
+    expect_integrity_error(
+        db,
+        "UPDATE artist_payout_methods SET phone = '52123456' WHERE artist_id = 'artist-pay'",
+    )
+    db.execute("DELETE FROM artists WHERE id = 'artist-pay'")
+    require(
+        db.execute("SELECT COUNT(*) FROM artist_payout_methods").fetchone()[0] == 0,
+        "Artist deletion did not cascade to its payout method",
+    )
+    print("PASS payout method constraints (provider, Mauritanian phone number, cascade)")
 
     db.close()
     print("All migration checks passed.")

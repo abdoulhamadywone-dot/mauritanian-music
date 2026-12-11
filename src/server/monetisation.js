@@ -15,6 +15,7 @@ import { HttpError, json, readJson, text, httpsUrl, clientIp, assertSameOrigin, 
 import { rateLimit } from "./ratelimit.js";
 import { AUDIO_TYPES, extensionFor, serveAudioObject } from "./audio.js";
 import { requireUploadToken, metadataHeader } from "./admin.js";
+import { notifyPayout, payoutMethodJson } from "./payouts.js";
 
 export const LISTEN_MIN_SECONDS = 30;
 const AD_AUDIO_MIN_SECONDS = 3;
@@ -533,6 +534,74 @@ async function revenueReport(env, url) {
   });
 }
 
+/**
+ * What each artist is owed overall: the artist share of every ad served on
+ * their tracks, minus every payment already recorded. Amounts below the
+ * payout minimum are carried over to the next month.
+ */
+async function artistBalances(env, { beforeDay = null, artistKey = null } = {}) {
+  const settings = await getSettings(env);
+  const share = settings.artistSharePercent / 100;
+  const dayFilter = beforeDay ? "AND d.day < ?" : "";
+  const keyFilter = artistKey ? "AND d.artist_key = ?" : "AND d.artist_key <> ''";
+  const params = [...(beforeDay ? [beforeDay] : []), ...(artistKey ? [artistKey] : [])];
+  const [earned, paid] = await Promise.all([
+    env.DB.prepare(
+      `SELECT d.artist_key, MAX(d.artist_name) AS artist_name,
+              SUM(d.impressions * CAST(c.price_mru AS REAL) / c.target_impressions) AS revenue
+         FROM ad_impressions_daily d JOIN ad_campaigns c ON c.id = d.campaign_id
+        WHERE 1 = 1 ${dayFilter} ${keyFilter} GROUP BY d.artist_key`
+    ).bind(...params).all(),
+    env.DB.prepare(
+      `SELECT artist_key, MAX(artist_name) AS artist_name, SUM(amount_mru) AS paid, MAX(paid_at) AS last_paid_at
+         FROM artist_payouts ${artistKey ? "WHERE artist_key = ?" : ""} GROUP BY artist_key`
+    ).bind(...(artistKey ? [artistKey] : [])).all()
+  ]);
+  const rows = new Map();
+  const entry = (key, name) => {
+    if (!rows.has(key)) rows.set(key, { artistKey: key, artistName: name || "", earnedMru: 0, paidMru: 0, lastPaidAt: null });
+    return rows.get(key);
+  };
+  for (const row of earned.results) entry(row.artist_key, row.artist_name).earnedMru = (row.revenue || 0) * share;
+  for (const row of paid.results) {
+    const item = entry(row.artist_key, row.artist_name);
+    item.paidMru = row.paid || 0;
+    item.lastPaidAt = row.last_paid_at;
+  }
+  return [...rows.values()].map(item => {
+    const balanceMru = round2(Math.max(0, item.earnedMru - item.paidMru));
+    return { ...item, earnedMru: round2(item.earnedMru), paidMru: round2(item.paidMru), balanceMru, payable: balanceMru > 0 && balanceMru >= settings.payoutMinimumMru };
+  });
+}
+
+/** Admin "to pay" list: balances of closed months only (the current month is still running). */
+async function payoutsDue(env) {
+  const settings = await getSettings(env);
+  const currentMonth = today().slice(0, 7);
+  const closedMonth = new Date(Date.UTC(Number(currentMonth.slice(0, 4)), Number(currentMonth.slice(5, 7)) - 2, 1)).toISOString().slice(0, 7);
+  const balances = (await artistBalances(env, { beforeDay: `${currentMonth}-01` })).filter(item => item.balanceMru > 0);
+  const studioIds = balances.map(item => /^artist:([a-f0-9-]{36})$/.exec(item.artistKey)?.[1]).filter(Boolean);
+  const methods = new Map();
+  if (studioIds.length) {
+    const { results } = await env.DB.prepare(
+      `SELECT * FROM artist_payout_methods WHERE artist_id IN (${studioIds.map(() => "?").join(",")})`
+    ).bind(...studioIds).all();
+    for (const row of results) methods.set(`artist:${row.artist_id}`, payoutMethodJson(row, { full: true }));
+  }
+  const artists = balances
+    .map(item => ({ ...item, payoutMethod: methods.get(item.artistKey) || null }))
+    .sort((a, b) => Number(b.payable) - Number(a.payable) || b.balanceMru - a.balanceMru);
+  return json({
+    closedMonth,
+    payoutMinimumMru: settings.payoutMinimumMru,
+    totals: {
+      payableMru: round2(artists.filter(item => item.payable).reduce((sum, item) => sum + item.balanceMru, 0)),
+      carriedOverMru: round2(artists.filter(item => !item.payable).reduce((sum, item) => sum + item.balanceMru, 0))
+    },
+    artists
+  });
+}
+
 async function createPayout(request, env) {
   const body = await readJson(request, ["artistKey", "artistName", "month", "amountMru", "method", "reference"]);
   const artistKey = text(body.artistKey, { field: "artiste", max: 200, required: true });
@@ -548,6 +617,7 @@ async function createPayout(request, env) {
   await env.DB.prepare(
     "INSERT INTO artist_payouts (id, artist_key, artist_name, month, amount_mru, method, reference) VALUES (?, ?, ?, ?, ?, ?, ?)"
   ).bind(id, artistKey, artistName, month, round2(amount), method, reference).run();
+  await notifyPayout(env, artistKey, { amountMru: round2(amount), method, reference });
   return json({ ok: true, id }, 201);
 }
 
@@ -615,9 +685,16 @@ export async function artistEarnings(env, artistId) {
     ).bind(...keys).all();
     for (const row of results) titles.set(row.r2_key, row.title);
   }
+  const [balance] = await artistBalances(env, { artistKey });
+  const history = await env.DB.prepare(
+    "SELECT id, month, amount_mru, method, reference, paid_at FROM artist_payouts WHERE artist_key = ? ORDER BY paid_at DESC LIMIT 24"
+  ).bind(artistKey).all();
   return {
     artistSharePercent: settings.artistSharePercent,
     payoutMinimumMru: settings.payoutMinimumMru,
+    balanceMru: balance?.balanceMru || 0,
+    totalPaidMru: balance?.paidMru || 0,
+    payouts: history.results.map(row => ({ id: row.id, month: row.month, amountMru: row.amount_mru, method: row.method, reference: row.reference, paidAt: row.paid_at })),
     months: rows,
     listens: { ...stats, topTracks: stats.topTracks.map(track => ({ ...track, title: titles.get(track.key) || "" })) }
   };
@@ -650,6 +727,7 @@ export async function handleMonetisation(request, env, url) {
     if (path === "/api/admin/settings" && method === "PATCH") return updateSettings(request, env);
     if (path === "/api/admin/revenue" && method === "GET") return revenueReport(env, url);
     if (path === "/api/admin/payouts" && method === "POST") return createPayout(request, env);
+    if (path === "/api/admin/payouts/due" && method === "GET") return payoutsDue(env);
     match = /^\/api\/admin\/payouts\/([^/]+)$/.exec(path);
     if (match && method === "DELETE") return deletePayout(env, match[1]);
     if (path === "/api/admin/stats" && method === "GET") return json(await listenStats(env));
