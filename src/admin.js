@@ -13,6 +13,8 @@ let options = {};
 let token = "";
 // Treasurer mode: no admin key, the signed-in account must have the treasurer role.
 let treasury = false;
+// Set when the treasury routes refused this account (role removed meanwhile).
+let treasuryDenied = "";
 let editingKey = "";
 let filter = "";
 let uploading = false;
@@ -66,6 +68,7 @@ async function treasuryApi(path, init = {}) {
 }
 
 function lock(message = "") {
+  if (options.treasurerOnly && treasury) treasuryDenied = message || "Accès refusé.";
   token = "";
   treasury = false;
   editingKey = "";
@@ -74,6 +77,14 @@ function lock(message = "") {
 
 function render(message = "") {
   if (!root) return;
+  if (options.treasurerOnly) {
+    if (treasuryDenied) {
+      root.innerHTML = `<header class="mm-admin-head"><div><p class="mm-kicker">ESPACE TRÉSORIER</p><h1>Paiements</h1></div></header>
+        <section class="mm-admin-card"><p class="mm-admin-status error" role="status">${escapeHtml(treasuryDenied)}</p></section>`;
+      return;
+    }
+    treasury = true;
+  }
   if (!token && !treasury) {
     root.innerHTML = `<header class="mm-admin-head"><div><p class="mm-kicker">ESPACE DE GESTION</p><h1>Administration</h1><p class="mm-section-intro">Ajoute, corrige ou retire les morceaux du catalogue public.</p></div></header>
       <form class="mm-admin-card mm-admin-unlock" data-admin-unlock>
@@ -92,7 +103,7 @@ function render(message = "") {
     return;
   }
   if (treasury) {
-    root.innerHTML = `<header class="mm-admin-head"><div><p class="mm-kicker">ESPACE TRÉSORIER</p><h1>Paiements</h1><p class="mm-section-intro">Les artistes à payer pour les mois terminés.</p></div><button class="mm-secondary" type="button" data-admin-lock>Fermer</button></header>
+    root.innerHTML = `<header class="mm-admin-head"><div><p class="mm-kicker">ESPACE TRÉSORIER</p><h1>Paiements</h1><p class="mm-section-intro">Les artistes à payer pour les mois terminés.</p></div>${options.treasurerOnly ? "" : '<button class="mm-secondary" type="button" data-admin-lock>Fermer</button>'}</header>
       <div data-admin-panel></div>`;
     const host = document.createElement("div");
     root.querySelector("[data-admin-panel]").replaceChildren(host);
