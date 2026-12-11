@@ -3,6 +3,18 @@
   "name": "mauritanian-music",
   "main": "src/worker.js",
   "compatibility_date": "2025-01-01",
+  // Accounts and the Artist Studio stay off until migrations 0001-0004 are
+  // applied remotely and email delivery is configured (see docs/ACCOUNTS-ACTIVATION.md).
+  // APP_ORIGIN and EMAIL_FROM are set in the Cloudflare dashboard; keep_vars
+  // stops a deploy from erasing them. RESEND_API_KEY is a Worker secret.
+  "keep_vars": true,
+  "vars": {
+    "ACCOUNTS_ENABLED": "false"
+  },
+  // Publishes scheduled releases when they are due.
+  "triggers": {
+    "crons": ["*/5 * * * *"]
+  },
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",

@@ -12,6 +12,7 @@ MIGRATIONS = [
     ROOT / "migrations/0001_catalogue_and_community.sql",
     ROOT / "migrations/0002_identity_and_artist_ownership.sql",
     ROOT / "migrations/0003_artist_studio_and_releases.sql",
+    ROOT / "migrations/0004_accounts_activation.sql",
 ]
 
 
@@ -48,7 +49,7 @@ def main():
         "user_favorites", "artist_follows", "users", "user_sessions",
         "email_verification_tokens", "password_reset_tokens",
         "artist_memberships", "artist_invites", "security_audit_log",
-        "artist_verification_requests",
+        "artist_verification_requests", "rate_limits",
     }
     require(expected_tables <= tables, "One or more expected tables are missing")
 
@@ -229,6 +230,13 @@ def main():
         ("verification-bad", "artist-1", "user-1", "verified"),
     )
     print("PASS verification request state constraints")
+
+    admin_default = db.execute("SELECT is_platform_admin FROM users WHERE id = ?", ("user-1",)).fetchone()[0]
+    require(admin_default == 0, "New users must not be platform administrators by default")
+    expect_integrity_error(db, "UPDATE users SET is_platform_admin = 2 WHERE id = ?", ("user-1",))
+    db.execute("INSERT INTO rate_limits (bucket, window_start, count) VALUES ('login:ip:x', 100, 1)")
+    expect_integrity_error(db, "INSERT INTO rate_limits (bucket, window_start, count) VALUES ('login:ip:x', 100, 1)")
+    print("PASS account activation columns and rate limit constraints")
 
     db.execute("DELETE FROM artists WHERE id = ?", ("artist-1",))
     remaining = db.execute(

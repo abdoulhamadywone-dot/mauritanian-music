@@ -36,8 +36,8 @@ jobs:
       - name: Install dependencies
         run: npm install
       - name: Check Worker JavaScript syntax
-        run: node --check src/worker.js
-      - name: Run Worker API regression tests
-        run: node --test scripts/test-worker.test.mjs
+        run: for file in src/worker.js src/server/*.js; do node --check "$file"; done
+      - name: Run Worker API, account and Studio security tests
+        run: node --test scripts/test-worker.test.mjs scripts/test-accounts.test.mjs
       - name: Build production assets
         run: npm run build

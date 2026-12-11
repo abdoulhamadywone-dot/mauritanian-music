@@ -1,10 +1,16 @@
-# Account and artist API contract (planned)
+# Account and artist API contract
 
-## Status and current boundary
+## Status
 
-This is the single implementation contract for the future authenticated artist workspace. None of the account or artist-management endpoints below are active today. The Worker currently exposes the public catalogue/audio routes and the admin-token-protected R2 upload route only.
+All routes below are implemented in `src/server/auth.js` and `src/server/studio.js`, and covered by `scripts/test-accounts.test.mjs`. They respond only when `ACCOUNTS_ENABLED` is `"true"` and D1 is bound; registration, password reset and invitations additionally require email delivery (`RESEND_API_KEY`, `EMAIL_FROM`, `APP_ORIGIN`). Activation steps: `docs/ACCOUNTS-ACTIVATION.md`.
 
-Do not add browser-side mock authentication or expose write controls until the corresponding server-side routes, security checks, and automated tests are implemented and reviewed.
+Implementation notes and additions to the original plan:
+
+- Invitation acceptance is `POST /api/studio/invitations/accept` with `{ "token" }` (the emailed one-time token identifies the invitation).
+- Additional routes: `POST /api/studio/artists` (create a profile; the creator becomes owner), `GET /api/studio/releases/:id`, `DELETE /api/studio/releases/:id` (drafts only), `POST /api/studio/releases/:id/tracks` (audio upload, metadata in `X-Track-*` headers, URI-encoded when `X-Metadata-Encoding: uri`), `PATCH`/`DELETE /api/studio/tracks/:id` (drafts only), `GET /api/studio/tracks/:id/audio` (private preview), `POST /api/studio/releases/:id/unschedule` and `/restore`, `DELETE /api/studio/artists/:id/invitations/:inviteId`.
+- CSRF protection: every mutation requires an `Origin` equal to the site origin (or `APP_ORIGIN`) and, except audio uploads, a JSON body.
+- Platform administrators are flagged by `users.is_platform_admin` (migration 0004), set only with `wrangler d1 execute`.
+- Scheduled releases are published by the Worker cron trigger (`*/5 * * * *`) with a single conditional `UPDATE … WHERE status = 'scheduled' AND scheduled_at <= now`, so a release cannot be published twice.
 
 ## Common request and data rules
 
@@ -102,7 +108,7 @@ Verification, password reset, and invitations require a configured email provide
 ## Activation checklist
 
 1. Create Cloudflare D1 and bind it as DB; record the database ID in Wrangler configuration.
-2. Apply migrations 0001, 0002, and 0003 once, in order, to the intended database.
+2. Apply migrations 0001 to 0004 once, in order, to the intended database.
 3. Configure an email provider secret and canonical application origin.
 4. Implement identity routes and security middleware.
 5. Implement membership-checked Studio routes and the release state machine.
@@ -112,4 +118,4 @@ Verification, password reset, and invitations require a configured email provide
 
 ## Existing platform compatibility
 
-R2 audio objects and current playback URLs must remain unchanged. The current admin upload-token flow must not be silently replaced until artist upload authorization is complete and tested. The development branch declares D1 as the `DB` binding, but that configuration has not been deployed to the live Worker and the remote migrations have not been applied. This contract does not activate account functionality.
+R2 audio objects and current playback URLs are unchanged. The admin upload-token flow still works. Studio uploads are R2 objects with `customMetadata.source = "studio"`; the public catalogue and `/api/audio/*` expose them only when their release is `published` in D1, and hide them if D1 cannot be queried.
