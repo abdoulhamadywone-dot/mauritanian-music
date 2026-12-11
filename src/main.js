@@ -4,6 +4,9 @@ import { mountAdmin, refreshAdmin } from "./admin.js";
 import { loadMonetisationConfig, createListenTracker, nextAudioAd, fetchBanner, reportAdImpression, reportAdClick } from "./monetisation.js";
 
 const state = {
+  // Who is signed in (from /api/auth/session at boot). Admin entry points are
+  // only drawn for platform admins; the API checks access again on its side.
+  viewer: null,
   query: "",
   genre: "Tous",
   language: "Toutes",
@@ -97,7 +100,15 @@ function greeting() {
   const hour = new Date().getHours();
   return hour < 5 || hour >= 18 ? "Bonsoir" : hour < 12 ? "Bonjour" : "Bon après-midi";
 }
+function canSeeAdmin() {
+  const viewer = state.viewer;
+  // Without member accounts (local setups), the admin page keeps its own
+  // upload-token lock; with accounts, only platform admins see it.
+  if (!viewer?.accountsEnabled) return true;
+  return Boolean(viewer.user?.isPlatformAdmin);
+}
 function setPage(page) {
+  if (page === "admin" && !canSeeAdmin()) page = "accueil";
   state.page = page;
   state.query = "";
   state.genre = "Tous";
@@ -125,7 +136,7 @@ function renderNav() {
       </div>
       <div class="mm-sidebar-bottom">
         <button class="mm-studio-link" data-page="studio">Studio Artiste ↗</button>
-        <button class="mm-studio-link mm-admin-link ${state.page === "admin" ? "active" : ""}" data-page="admin">Administration</button>
+        ${canSeeAdmin() ? `<button class="mm-studio-link mm-admin-link ${state.page === "admin" ? "active" : ""}" data-page="admin">Administration</button>` : ""}
         <small>La musique de Mauritanie, partout.</small>
       </div>
     </div>
@@ -340,7 +351,7 @@ function renderHome() {
       </section>` : ""}
       ${state.page === "accueil" && !state.query ? `<section class="mm-section mm-featured-section">
         <div class="mm-section-head"><div><p class="mm-kicker">À ÉCOUTER</p><h2>Dans la sélection</h2></div><button data-page="explorer" class="mm-text-link">Tout explorer →</button></div>
-        ${featured.length ? `<div class="mm-featured-grid">${featured.map(trackCard).join("")}</div>` : `<div class="mm-empty"><span>♫</span><h3>La scène mauritanienne arrive ici.</h3><p>Les morceaux publiés apparaîtront automatiquement dans cette sélection.</p><a href="#admin">Ajouter un premier morceau ↗</a></div>`}
+        ${featured.length ? `<div class="mm-featured-grid">${featured.map(trackCard).join("")}</div>` : `<div class="mm-empty"><span>♫</span><h3>La scène mauritanienne arrive ici.</h3><p>Les morceaux publiés apparaîtront automatiquement dans cette sélection.</p>${canSeeAdmin() ? '<a href="#admin">Ajouter un premier morceau ↗</a>' : ""}</div>`}
       </section>` : ""}
       ${state.page === "accueil" && recentTracks.length ? `<section class="mm-section mm-recent-section">
         <div class="mm-section-head"><div><p class="mm-kicker">REPRENDRE L'ÉCOUTE</p><h2>Écoutés récemment</h2></div></div>
@@ -774,8 +785,11 @@ async function retryCatalogue() {
 }
 
 function render() {
-  if (location.hash === "#admin") state.page = "admin";
-  else if (state.page === "admin") state.page = "accueil";
+  if (location.hash === "#admin" && canSeeAdmin()) state.page = "admin";
+  else if (state.page === "admin" || location.hash === "#admin") {
+    state.page = "accueil";
+    if (location.hash === "#admin") history.replaceState(null, "", location.pathname + location.search);
+  }
   renderHome();
 }
 if ("serviceWorker" in navigator) {
@@ -818,6 +832,11 @@ async function boot() {
     gated = true;
     renderGate();
     return;
+  }
+  state.viewer = session;
+  if (location.hash === "#admin") {
+    if (canSeeAdmin()) state.page = "admin";
+    else history.replaceState(null, "", location.pathname + location.search);
   }
   if (linkPending) state.page = "studio";
   loadMonetisationConfig();
