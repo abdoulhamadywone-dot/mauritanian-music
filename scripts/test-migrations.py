@@ -14,6 +14,7 @@ MIGRATIONS = [
     ROOT / "migrations/0003_artist_studio_and_releases.sql",
     ROOT / "migrations/0004_accounts_activation.sql",
     ROOT / "migrations/0005_monetisation.sql",
+    ROOT / "migrations/0006_oauth_identities.sql",
 ]
 
 
@@ -53,7 +54,7 @@ def main():
         "artist_verification_requests", "rate_limits",
         "monetisation_settings", "listen_tickets", "device_daily_counters",
         "track_listens_daily", "ad_campaigns", "ad_tickets",
-        "ad_impressions_daily", "artist_payouts",
+        "ad_impressions_daily", "artist_payouts", "user_identities",
     }
     require(expected_tables <= tables, "One or more expected tables are missing")
 

@@ -176,6 +176,13 @@ function statusBadge(status) {
 
 // ---------- views ----------
 
+function oauthButtons() {
+  if (!studio.session.providers?.includes("google")) return "";
+  return `<a class="mm-oauth-button" href="/api/auth/oauth/google/start"><svg viewBox="0 0 48 48" aria-hidden="true" width="18" height="18"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg><span>Continuer avec Google</span></a>
+  <div class="mm-oauth-divider"><span>ou avec ton e-mail</span></div>`;
+}
+
+
 function loginView() {
   const open = studio.session.registrationOpen;
   const gate = studio.mode === "gate";
@@ -183,6 +190,7 @@ function loginView() {
   <div class="mm-auth-grid">
     <form class="mm-studio-card mm-form" data-form="login">
       <h3>Connexion</h3>
+      ${oauthButtons()}
       ${field("Adresse e-mail", "email", { type: "email", required: true, autocomplete: "email", max: 254 })}
       ${field("Mot de passe", "password", { type: "password", required: true, autocomplete: "current-password", max: 128 })}
       <button class="mm-primary" type="submit">Se connecter</button>
@@ -200,6 +208,7 @@ function loginView() {
 function registerView() {
   return `${header("Créer un <em>compte.</em>", "Un e-mail de confirmation te sera envoyé.", { view: "login", label: "Connexion" })}
   <form class="mm-studio-card mm-form mm-narrow" data-form="register">
+    ${oauthButtons()}
     ${field("Nom affiché", "displayName", { required: true, max: 80, min: 2, autocomplete: "name" })}
     ${field("Adresse e-mail", "email", { type: "email", required: true, autocomplete: "email", max: 254 })}
     ${field("Mot de passe", "password", { type: "password", required: true, autocomplete: "new-password", max: 128, min: 10, hint: "Au moins 10 caractères." })}
@@ -725,8 +734,23 @@ function bindRoot(root) {
  * Reads one-time links from emails (?verifier=, ?reinitialiser=, ?invitation=),
  * removes them from the address bar and returns true if the Studio should open.
  */
+const OAUTH_MESSAGES = {
+  annulee: "Connexion Google annulée.",
+  "non-verifiee": "Ton adresse Google n'est pas vérifiée : utilise une autre méthode de connexion.",
+  fermee: "Les inscriptions ne sont pas encore ouvertes.",
+  suspendu: "Ce compte est suspendu.",
+  erreur: "La connexion avec Google a échoué. Réessaie dans un instant."
+};
+
 export function consumeAccountLinks() {
   const params = new URLSearchParams(location.search);
+  const oauth = params.get("connexion");
+  if (oauth) {
+    params.delete("connexion");
+    const query = params.toString();
+    history.replaceState(null, "", location.pathname + (query ? "?" + query : "") + location.hash);
+    studio.notice = { type: "error", text: OAUTH_MESSAGES[oauth] || OAUTH_MESSAGES.erreur };
+  }
   const links = { verifier: "verify", reinitialiser: "reset", invitation: "invitation" };
   for (const [parameter, view] of Object.entries(links)) {
     const token = params.get(parameter);

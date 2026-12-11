@@ -86,9 +86,21 @@ function makeR2() {
 // ---------- email capture ----------
 
 const outbox = [];
+let googleProfile = null;
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (input, init = {}) => {
   const url = typeof input === "string" ? input : input.url;
+  if (url === "https://oauth2.googleapis.com/token") {
+    const form = new URLSearchParams(init.body);
+    assert.equal(form.get("client_secret"), "google-secret");
+    assert.ok(form.get("code_verifier"));
+    if (form.get("code") !== "good-code") return new Response("{}", { status: 400 });
+    return new Response(JSON.stringify({ access_token: "google-access" }), { status: 200 });
+  }
+  if (url === "https://openidconnect.googleapis.com/v1/userinfo") {
+    assert.equal(init.headers.Authorization, "Bearer google-access");
+    return new Response(JSON.stringify(googleProfile), { status: 200 });
+  }
   if (url === "https://api.resend.com/emails") {
     const message = JSON.parse(init.body);
     assert.equal(init.headers.Authorization, "Bearer test-resend-key");
@@ -194,7 +206,7 @@ async function catalogue(env) {
 test("accounts stay disabled until explicitly enabled", async () => {
   const env = makeEnv({ ACCOUNTS_ENABLED: undefined });
   const session = await call(env, "/api/auth/session", { origin: null });
-  assert.deepEqual(session.data, { accountsEnabled: false, registrationOpen: false, user: null });
+  assert.deepEqual(session.data, { accountsEnabled: false, registrationOpen: false, providers: [], user: null });
   const register = await call(env, "/api/auth/register", { method: "POST", body: { email: "a@b.mr", password: PASSWORD, displayName: "Ab" } });
   assert.equal(register.status, 503);
   assert.equal((await call(env, "/api/studio/artists", { origin: null })).status, 503);
@@ -748,4 +760,88 @@ test("every catalogue, audio, ad and admin route needs a signed-in account", asy
   }
   const tracks = await call(env, "/api/tracks", { origin: null, cookie: await listenerCookie(env) });
   assert.deepEqual(tracks.data.tracks.map(track => track.title), ["Ancien"]);
+});
+
+// ---------- Google sign-in ----------
+
+function googleEnv() {
+  return makeEnv({ GOOGLE_CLIENT_ID: "google-client", GOOGLE_CLIENT_SECRET: "google-secret" });
+}
+
+/** Runs start + callback like a browser and returns the callback response. */
+async function googleSignIn(env, profile, { code = "good-code", tamperState = false } = {}) {
+  googleProfile = profile;
+  const start = await call(env, "/api/auth/oauth/google/start", { origin: null });
+  assert.equal(start.status, 302);
+  const location = new URL(start.headers.get("Location"));
+  assert.equal(location.origin + location.pathname, "https://accounts.google.com/o/oauth2/v2/auth");
+  assert.equal(location.searchParams.get("redirect_uri"), ORIGIN + "/api/auth/oauth/google/callback");
+  assert.equal(location.searchParams.get("code_challenge_method"), "S256");
+  const stateCookie = start.headers.get("Set-Cookie").split(";")[0];
+  const state = tamperState ? "x".repeat(43) : location.searchParams.get("state");
+  return call(env, `/api/auth/oauth/google/callback?state=${state}&code=${code}`, { origin: null, cookie: stateCookie });
+}
+
+function sessionCookieFrom(response) {
+  const cookies = response.headers.getSetCookie();
+  return cookies.find(cookie => cookie.startsWith("__Host-mm_session=") && !cookie.includes("Max-Age=0"))?.split(";")[0];
+}
+
+test("Google sign-in creates a verified account and opens a session", async () => {
+  const env = googleEnv();
+  const session = await call(env, "/api/auth/session", { origin: null });
+  assert.deepEqual(session.data.providers, ["google"]);
+  assert.deepEqual((await call(makeEnv(), "/api/auth/session", { origin: null })).data.providers, []);
+
+  const result = await googleSignIn(env, { sub: "g-1", email: "Aicha@Gmail.com", email_verified: true, name: "Aïcha" });
+  assert.equal(result.status, 302);
+  assert.equal(result.headers.get("Location"), ORIGIN + "/");
+  const cookie = sessionCookieFrom(result.response);
+  assert.ok(cookie);
+  const me = await call(env, "/api/auth/session", { origin: null, cookie });
+  assert.equal(me.data.user.email, "aicha@gmail.com");
+  assert.equal(me.data.user.displayName, "Aïcha");
+  assert.equal((await call(env, "/api/tracks", { origin: null, cookie })).status, 200);
+  // A Google-only account has no password that could be guessed.
+  const login = await call(env, "/api/auth/login", { method: "POST", body: { email: "aicha@gmail.com", password: "oauth-only" } });
+  assert.equal(login.status, 401);
+
+  // Signing in again reuses the same account.
+  const again = await googleSignIn(env, { sub: "g-1", email: "aicha@gmail.com", email_verified: true, name: "Aïcha" });
+  assert.equal(again.status, 302);
+  assert.equal(env.DB.raw.prepare("SELECT COUNT(*) AS n FROM users").get().n, 1);
+});
+
+test("Google sign-in rejects a forged state, a bad code and unverified addresses", async () => {
+  const env = googleEnv();
+  const profile = { sub: "g-2", email: "x@gmail.com", email_verified: true, name: "X" };
+  const forged = await googleSignIn(env, profile, { tamperState: true });
+  assert.equal(forged.headers.get("Location"), ORIGIN + "/?connexion=erreur");
+  assert.equal(sessionCookieFrom(forged.response), undefined);
+  const badCode = await googleSignIn(env, profile, { code: "bad-code" });
+  assert.equal(badCode.headers.get("Location"), ORIGIN + "/?connexion=erreur");
+  const unverified = await googleSignIn(env, { ...profile, email_verified: false });
+  assert.equal(unverified.headers.get("Location"), ORIGIN + "/?connexion=non-verifiee");
+  const missing = await call(env, "/api/auth/oauth/google/callback?state=a&code=b", { origin: null });
+  assert.equal(missing.headers.get("Location"), ORIGIN + "/?connexion=erreur");
+  assert.equal(env.DB.raw.prepare("SELECT COUNT(*) AS n FROM users").get().n, 0);
+  assert.equal((await call(makeEnv(), "/api/auth/oauth/google/start", { origin: null })).status, 404);
+});
+
+test("Google sign-in links existing accounts and evicts unconfirmed squatters", async () => {
+  const env = googleEnv();
+  // Someone registered the address without owning the mailbox.
+  const squatter = await call(env, "/api/auth/register", { method: "POST", body: { email: "victime@gmail.com", password: PASSWORD, displayName: "Squatteur" } });
+  assert.equal(squatter.status, 202);
+  const result = await googleSignIn(env, { sub: "g-3", email: "victime@gmail.com", email_verified: true, name: "Victime" });
+  assert.ok(sessionCookieFrom(result.response));
+  const login = await call(env, "/api/auth/login", { method: "POST", body: { email: "victime@gmail.com", password: PASSWORD } });
+  assert.equal(login.status, 401);
+
+  // A confirmed account keeps its password and gains Google sign-in.
+  const owner = await createVerifiedUser(env, "proprio@gmail.com");
+  const linked = await googleSignIn(env, { sub: "g-4", email: "proprio@gmail.com", email_verified: true, name: "Proprio" });
+  const cookie = sessionCookieFrom(linked.response);
+  assert.equal((await call(env, "/api/auth/session", { origin: null, cookie })).data.user.id, owner.id);
+  assert.equal((await call(env, "/api/auth/login", { method: "POST", body: { email: "proprio@gmail.com", password: PASSWORD } })).status, 200);
 });
