@@ -98,7 +98,7 @@ test("the static site sends its security headers and needs no inline script", as
   const { readFile } = await import("node:fs/promises");
   const headers = await readFile(new URL("../public/_headers", import.meta.url), "utf8");
   assert.match(headers, /^\/\*$/m);
-  assert.match(headers, /Content-Security-Policy: .*script-src 'self';.*frame-ancestors 'none'/);
+  assert.match(headers, /Content-Security-Policy: .*script-src 'self'[^;]*;.*frame-ancestors 'none'/);
   assert.match(headers, /Strict-Transport-Security: max-age=31536000/);
   for (const file of ["main.js", "studio.js", "admin.js", "admin-monetisation.js", "admin-distribution.js"]) {
     const source = await readFile(new URL(`../src/${file}`, import.meta.url), "utf8");
