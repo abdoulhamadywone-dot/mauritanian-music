@@ -15,6 +15,7 @@
   },
   // Custom domains: Cloudflare creates the DNS records and certificates.
   // The workers.dev address keeps working.
+  "workers_dev": true,
   "routes": [
     { "pattern": "mrmusify.com", "custom_domain": true },
     { "pattern": "www.mrmusify.com", "custom_domain": true }
