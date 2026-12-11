@@ -693,3 +693,34 @@ test("sensitive actions are written to the audit log without secrets", async () 
   const dump = JSON.stringify(env.DB.raw.prepare("SELECT * FROM security_audit_log").all());
   assert.equal(dump.includes(PASSWORD), false);
 });
+
+test("studio listens count only once published and earnings are visible to members only", async () => {
+  const env = makeEnv();
+  const user = await createVerifiedUser(env, "gains@example.mr");
+  const outsider = await createVerifiedUser(env, "curieux@example.mr");
+  const artist = await createArtist(env, user.cookie, "Dimi Test");
+  const release = await createRelease(env, user.cookie, artist.id, { title: "Gains", releaseType: "single" });
+  const upload = await uploadTrack(env, user.cookie, release.id, "Titre payé");
+  const key = env.DB.raw.prepare("SELECT r2_key FROM tracks WHERE id = ?").get(upload.data.track.id).r2_key;
+
+  // A draft cannot collect listens.
+  assert.equal((await call(env, "/api/listens/start", { method: "POST", body: { key } })).status, 404);
+  await call(env, `/api/studio/releases/${release.id}/submit`, { method: "POST", cookie: user.cookie, body: {} });
+  const started = await call(env, "/api/listens/start", { method: "POST", body: { key }, ip: "10.9.9.9" });
+  assert.equal(started.status, 201);
+  // Pretend the listen started 40 seconds ago.
+  env.DB.raw.prepare("UPDATE listen_tickets SET started_at = started_at - 40 WHERE id = ?").run(started.data.ticket);
+  const done = await call(env, "/api/listens/complete", { method: "POST", body: { ticket: started.data.ticket }, ip: "10.9.9.9" });
+  assert.equal(done.data.counted, true);
+  const row = env.DB.raw.prepare("SELECT artist_key, artist_name FROM track_listens_daily").get();
+  assert.equal(row.artist_key, `artist:${artist.id}`);
+  assert.equal(row.artist_name, "Dimi Test");
+
+  const earnings = await call(env, `/api/studio/artists/${artist.id}/earnings`, { cookie: user.cookie });
+  assert.equal(earnings.status, 200);
+  assert.equal(earnings.data.listens.allTime, 1);
+  assert.equal(earnings.data.listens.topTracks[0].title, "Titre payé");
+  assert.equal(earnings.data.months.length, 6);
+  assert.equal((await call(env, `/api/studio/artists/${artist.id}/earnings`, { cookie: outsider.cookie })).status, 404);
+  assert.equal((await call(env, `/api/studio/artists/${artist.id}/earnings`)).status, 401);
+});

@@ -13,6 +13,7 @@ MIGRATIONS = [
     ROOT / "migrations/0002_identity_and_artist_ownership.sql",
     ROOT / "migrations/0003_artist_studio_and_releases.sql",
     ROOT / "migrations/0004_accounts_activation.sql",
+    ROOT / "migrations/0005_monetisation.sql",
 ]
 
 
@@ -50,6 +51,9 @@ def main():
         "email_verification_tokens", "password_reset_tokens",
         "artist_memberships", "artist_invites", "security_audit_log",
         "artist_verification_requests", "rate_limits",
+        "monetisation_settings", "listen_tickets", "device_daily_counters",
+        "track_listens_daily", "ad_campaigns", "ad_tickets",
+        "ad_impressions_daily", "artist_payouts",
     }
     require(expected_tables <= tables, "One or more expected tables are missing")
 
@@ -259,6 +263,38 @@ def main():
     )
     print("PASS artist deletion preserves audio references and detaches track metadata")
     print("PASS user deletion cascades to sessions")
+
+    # Monetisation constraints.
+    db.execute(
+        "INSERT INTO ad_campaigns (id, advertiser, title, kind, media_key, media_type, price_mru, target_impressions)"
+        " VALUES ('c1', 'A', 'T', 'audio', 'ads/c1.mp3', 'audio/mpeg', 1000, 10)"
+    )
+    expect_integrity_error(db, "UPDATE ad_campaigns SET impressions = 11 WHERE id = 'c1'")
+    expect_integrity_error(db, "UPDATE ad_campaigns SET kind = 'video' WHERE id = 'c1'")
+    expect_integrity_error(
+        db,
+        "INSERT INTO ad_campaigns (id, advertiser, title, kind, media_key, media_type, price_mru, target_impressions)"
+        " VALUES ('c2', 'A', 'T', 'audio', 'ads/c2.mp3', 'audio/mpeg', 10, 0)",
+    )
+    expect_integrity_error(
+        db,
+        "INSERT INTO artist_payouts (id, artist_key, artist_name, month, amount_mru, method)"
+        " VALUES ('p1', 'name:a', 'A', '2026-1', 10, 'Bankily')",
+    )
+    expect_integrity_error(
+        db,
+        "INSERT INTO artist_payouts (id, artist_key, artist_name, month, amount_mru, method)"
+        " VALUES ('p2', 'name:a', 'A', '2026-12', 0, 'Bankily')",
+    )
+    db.execute(
+        "INSERT INTO ad_impressions_daily (day, campaign_id, r2_key, impressions) VALUES ('2026-12-11', 'c1', 'tracks/a.mp3', 1)"
+    )
+    db.execute("DELETE FROM ad_campaigns WHERE id = 'c1'")
+    require(
+        db.execute("SELECT COUNT(*) FROM ad_impressions_daily").fetchone()[0] == 0,
+        "Campaign deletion did not cascade to its impressions",
+    )
+    print("PASS monetisation constraints (impression cap, kinds, payouts, cascades)")
 
     db.close()
     print("All migration checks passed.")

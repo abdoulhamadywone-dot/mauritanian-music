@@ -5,6 +5,7 @@ import {
   INSTAGRAM_HOSTS, YOUTUBE_HOSTS, assertId, slugify
 } from "./http.js";
 import { requireUser, audit, normalizeEmail } from "./auth.js";
+import { artistEarnings } from "./monetisation.js";
 import { rateLimit } from "./ratelimit.js";
 import { randomToken, hashToken, isWellFormedToken } from "./crypto.js";
 import { emailConfigured, sendEmail, appOrigin } from "./email.js";
@@ -286,6 +287,14 @@ async function updateArtist(request, env, artistId) {
   await updateStatement(env, "artists", fields, { updated_at: now, profile_updated_at: now }, "id = ?", [artistId]).run();
   await audit(env, user.id, "artist.update", "artist", artistId);
   return getArtist(request, env, artistId);
+}
+
+// ---------- listens and ad earnings ----------
+
+async function getArtistEarnings(request, env, artistId) {
+  const { user } = await requireUser(request, env);
+  await membership(env, artistId, user.id);
+  return json(await artistEarnings(env, artistId));
 }
 
 // ---------- releases ----------
@@ -718,6 +727,7 @@ const ROUTES = [
   ["DELETE", /^\/api\/studio\/tracks\/([^/]+)$/, deleteTrack],
   ["GET", /^\/api\/studio\/tracks\/([^/]+)\/audio$/, trackAudio],
   ["HEAD", /^\/api\/studio\/tracks\/([^/]+)\/audio$/, trackAudio],
+  ["GET", /^\/api\/studio\/artists\/([^/]+)\/earnings$/, getArtistEarnings],
   ["GET", /^\/api\/admin\/verification-requests$/, listVerificationRequests],
   ["POST", /^\/api\/admin\/verification-requests\/([^/]+)\/review$/, reviewVerificationRequest]
 ];

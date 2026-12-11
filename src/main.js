@@ -1,6 +1,7 @@
 import "./style.css";
 import { mountStudio, consumeAccountLinks, studioAccountsEnabled } from "./studio.js";
 import { mountAdmin, refreshAdmin } from "./admin.js";
+import { loadMonetisationConfig, createListenTracker, nextAudioAd, fetchBanner, reportAdImpression, reportAdClick } from "./monetisation.js";
 
 const state = {
   query: "",
@@ -21,12 +22,17 @@ const state = {
   recentlyPlayed: readStore("mm_recently_played", []),
   followedArtists: readStore("mm_followed_artists", []),
   shuffle: readStore("mm_shuffle", false),
-  repeatCurrent: readStore("mm_repeat_current", false)
+  repeatCurrent: readStore("mm_repeat_current", false),
+  ad: null,
+  banner: null,
+  bannerPage: ""
 };
 
 const app = document.querySelector("#app");
 const audio = new Audio();
 audio.preload = "none";
+const listenTracker = createListenTracker(audio, { isPaused: () => Boolean(state.ad) });
+loadMonetisationConfig();
 let isPlaying = false;
 const storedVolume = Number(readStore("mm_volume", 0.8));
 audio.volume = Number.isFinite(storedVolume) ? Math.min(1, Math.max(0, storedVolume)) : 0.8;
@@ -144,6 +150,28 @@ function renderArtistProfile() {
     '<div class="mm-artist-tags">' + genres.concat(languages).map(item => '<span>' + escapeHtml(item) + '</span>').join("") + '</div><div class="mm-artist-links">' +
     (instagram ? '<a href="' + escapeHtml(instagram) + '" target="_blank" rel="noopener noreferrer">Instagram ↗</a>' : "") +
     (youtube ? '<a href="' + escapeHtml(youtube) + '" target="_blank" rel="noopener noreferrer">YouTube ↗</a>' : "") + '</div></div></section>' + albumSection;
+}
+const BANNER_PAGES = new Set(["accueil", "explorer", "artistes", "bibliotheque"]);
+function bannerMarkup(ad) {
+  if (!ad) return "";
+  const link = safeSocialUrl(ad.linkUrl);
+  const image = `<img src="${escapeHtml(ad.mediaUrl)}" alt="${escapeHtml(`${ad.advertiser} — ${ad.title}`)}" loading="lazy" />`;
+  return `<aside class="mm-ad-banner" aria-label="Publicité"><span class="mm-ad-label">Publicité · ${escapeHtml(ad.advertiser)}</span>${link
+    ? `<a href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer sponsored" data-ad-click="banner">${image}</a>`
+    : image}</aside>`;
+}
+/** Loads one banner per page visit (not per re-render), then fills its slot in place. */
+function ensureBanner() {
+  if (!BANNER_PAGES.has(state.page) || state.bannerPage === state.page) return;
+  const page = state.page;
+  state.bannerPage = page;
+  state.banner = null;
+  fetchBanner(state.currentTrack ? trackId(state.currentTrack) : "").then(ad => {
+    if (state.bannerPage !== page) return;
+    state.banner = ad;
+    const slot = document.querySelector("#mm-ad-banner-slot");
+    if (slot) slot.innerHTML = bannerMarkup(ad);
+  });
 }
 function renderHome() {
   // Keep #admin in the address bar only while the admin page is open.
@@ -285,6 +313,7 @@ function renderHome() {
         <button class="mm-admin-pill" data-page="studio">Studio Artiste ↗</button>
       </header>
       ${state.catalogueError ? `<div class="mm-catalogue-error" role="alert"><div><strong>Connexion au catalogue impossible.</strong><p>Vérifie ta connexion Internet puis réessaie.</p></div><button type="button" data-retry-catalogue>Réessayer</button></div>` : ""}
+      ${BANNER_PAGES.has(state.page) ? `<div id="mm-ad-banner-slot">${state.bannerPage === state.page ? bannerMarkup(state.banner) : ""}</div>` : ""}
       ${state.page === "studio" ? '<section id="mm-studio-root" class="mm-studio-root"></section>' : ""}
       ${state.page === "admin" ? '<section id="mm-admin-root" class="mm-admin-root"></section>' : ""}
       ${state.page === "studio" && studioAccountsEnabled() === false ? studioPanel : ""}
@@ -360,15 +389,17 @@ function renderHome() {
     onPlay: key => playTrack(key),
     onCatalogueChange: () => { loadTracks().then(() => { renderHome(); refreshAdmin(); }); }
   });
+  ensureBanner();
   bindHomeEvents();
 }
 function renderPlayer() {
   const track = state.currentTrack;
-  return `<div class="mm-player-bar">
-    <div class="mm-now-playing">${track ? `<div class="mm-mini-cover">♪</div><div><strong>${escapeHtml(track.title)}</strong><small>${escapeHtml(track.artist)}</small></div><button class="mm-favorite ${isFavorite(track) ? "active" : ""}" data-favorite="${escapeHtml(trackId(track))}" aria-label="${isFavorite(track) ? "Retirer des favoris" : "Ajouter aux favoris"}" aria-pressed="${isFavorite(track) ? "true" : "false"}">${isFavorite(track) ? "♥" : "♡"}</button>` : `<div class="mm-mini-cover">♫</div><div><strong>Prêt à écouter ?</strong><small>Choisis un morceau du catalogue</small></div>`}</div>
+  const ad = state.ad;
+  return `<div class="mm-player-bar ${ad ? "is-ad" : ""}">
+    <div class="mm-now-playing">${ad ? `<div class="mm-mini-cover mm-ad-cover">AD</div><div><strong>Publicité · ${escapeHtml(ad.advertiser)}</strong><small>${escapeHtml(ad.title)}${track ? ` — ensuite : ${escapeHtml(track.title)}` : ""}</small></div>${ad.linkUrl ? `<a class="mm-ad-link" href="${escapeHtml(safeSocialUrl(ad.linkUrl))}" target="_blank" rel="noopener noreferrer sponsored" data-ad-click="audio">En savoir plus ↗</a>` : ""}` : track ? `<div class="mm-mini-cover">♪</div><div><strong>${escapeHtml(track.title)}</strong><small>${escapeHtml(track.artist)}</small></div><button class="mm-favorite ${isFavorite(track) ? "active" : ""}" data-favorite="${escapeHtml(trackId(track))}" aria-label="${isFavorite(track) ? "Retirer des favoris" : "Ajouter aux favoris"}" aria-pressed="${isFavorite(track) ? "true" : "false"}">${isFavorite(track) ? "♥" : "♡"}</button>` : `<div class="mm-mini-cover">♫</div><div><strong>Prêt à écouter ?</strong><small>Choisis un morceau du catalogue</small></div>`}</div>
     <div class="mm-player-controls">
-      <div class="mm-player-buttons"><button id="mm-shuffle" class="${state.shuffle ? "active" : ""}" aria-label="Lecture aléatoire" aria-pressed="${state.shuffle ? "true" : "false"}" title="Lecture aléatoire">⤨</button><button id="mm-previous" aria-label="Morceau précédent" aria-keyshortcuts="P" title="Précédent (P)">|◀</button><button id="mm-play-toggle" aria-label="${isPlaying ? "Mettre en pause" : "Reprendre la lecture"}" aria-pressed="${isPlaying ? "true" : "false"}" aria-keyshortcuts="Space" title="Lecture / pause (Espace)">${isPlaying ? "Ⅱ" : "▶"}</button><button id="mm-next" aria-label="Morceau suivant" aria-keyshortcuts="N" title="Suivant (N)">▶|</button><button id="mm-repeat" class="${state.repeatCurrent ? "active" : ""}" aria-label="Répéter ce morceau" aria-pressed="${state.repeatCurrent ? "true" : "false"}" title="Répéter ce morceau">↻</button></div>
-      <div class="mm-player-timeline"><span id="mm-current-time">0:00</span><input id="mm-seek" type="range" min="0" max="1000" value="0" aria-label="Position de lecture" aria-keyshortcuts="ArrowLeft ArrowRight" ${track ? "" : "disabled"} /><span id="mm-duration">0:00</span></div>
+      <div class="mm-player-buttons"><button id="mm-shuffle" class="${state.shuffle ? "active" : ""}" aria-label="Lecture aléatoire" aria-pressed="${state.shuffle ? "true" : "false"}" title="Lecture aléatoire">⤨</button><button id="mm-previous" ${ad ? "disabled" : ""} aria-label="Morceau précédent" aria-keyshortcuts="P" title="Précédent (P)">|◀</button><button id="mm-play-toggle" aria-label="${isPlaying ? "Mettre en pause" : "Reprendre la lecture"}" aria-pressed="${isPlaying ? "true" : "false"}" aria-keyshortcuts="Space" title="Lecture / pause (Espace)">${isPlaying ? "Ⅱ" : "▶"}</button><button id="mm-next" ${ad ? "disabled" : ""} aria-label="Morceau suivant" aria-keyshortcuts="N" title="Suivant (N)">▶|</button><button id="mm-repeat" class="${state.repeatCurrent ? "active" : ""}" aria-label="Répéter ce morceau" aria-pressed="${state.repeatCurrent ? "true" : "false"}" title="Répéter ce morceau">↻</button></div>
+      <div class="mm-player-timeline"><span id="mm-current-time">0:00</span><input id="mm-seek" type="range" min="0" max="1000" value="0" aria-label="Position de lecture" aria-keyshortcuts="ArrowLeft ArrowRight" ${track && !ad ? "" : "disabled"} /><span id="mm-duration">0:00</span></div>
     </div>
     <div class="mm-player-volume"><span>♫</span><input id="mm-volume" type="range" min="0" max="1" step="0.01" value="${audio.volume}" aria-label="Volume" /></div>
   </div>`;
@@ -438,6 +469,7 @@ function bindHomeEvents() {
   });
   document.querySelector("#mm-play-toggle")?.addEventListener("click", togglePlayback);
   document.querySelector("#mm-seek")?.addEventListener("input", event => {
+    if (state.ad) return;
     if (Number.isFinite(audio.duration) && audio.duration > 0) audio.currentTime = (Number(event.target.value) / 1000) * audio.duration;
   });
   document.querySelector("#mm-volume")?.addEventListener("input", event => {
@@ -478,19 +510,44 @@ async function playTrack(id, keepQueue = false) {
   state.recentlyPlayed = [trackId(track), ...state.recentlyPlayed.filter(id => String(id) !== String(trackId(track)))].slice(0, 20);
   saveStore("mm_recently_played", state.recentlyPlayed);
   state.currentTrack = track;
-  audio.src = track.url;
+  if (state.ad) {
+    // An ad is playing: the chosen track starts right after it.
+    renderHome();
+    return;
+  }
+  const ad = await nextAudioAd(trackId(track));
+  if (ad && state.currentTrack === track) {
+    state.ad = ad;
+    audio.src = ad.mediaUrl;
+    listenTracker.stop();
+  } else {
+    startTrackAudio(track);
+  }
   try { await audio.play(); isPlaying = true; }
   catch { isPlaying = false; }
   renderHome();
 }
+function startTrackAudio(track) {
+  audio.src = track.url;
+  listenTracker.trackStarted(trackId(track));
+}
+/** Called when an audio ad finishes: count it, then play the track that was waiting. */
+function finishAd() {
+  const ad = state.ad;
+  state.ad = null;
+  reportAdImpression(ad);
+  if (!state.currentTrack) { renderHome(); return; }
+  startTrackAudio(state.currentTrack);
+  audio.play().then(() => { isPlaying = true; renderHome(); }).catch(() => { isPlaying = false; renderHome(); });
+}
 function playNext() {
-  if (!state.currentTrack) return;
+  if (!state.currentTrack || state.ad) return;
   const index = state.queue.findIndex(track => trackId(track) === trackId(state.currentTrack));
   const next = state.queue[index + 1];
   if (next) playTrack(trackId(next), true);
 }
 function playPrevious() {
-  if (!state.currentTrack) return;
+  if (!state.currentTrack || state.ad) return;
   if (audio.currentTime > 3) { audio.currentTime = 0; return; }
   const index = state.queue.findIndex(track => trackId(track) === trackId(state.currentTrack));
   const previous = state.queue[index - 1];
@@ -631,8 +688,14 @@ function updatePlayerTimeline() {
   duration.textContent = formatTime(total);
   seek.value = total > 0 ? String(Math.round((audio.currentTime / total) * 1000)) : "0";
   paintRange(seek);
-  seek.disabled = !state.currentTrack || total <= 0;
+  seek.disabled = !state.currentTrack || total <= 0 || Boolean(state.ad);
 }
+// Clicks on an ad link are reported (the link itself opens normally in a new tab).
+document.addEventListener("click", event => {
+  const link = event.target.closest?.("[data-ad-click]");
+  if (!link) return;
+  reportAdClick(link.dataset.adClick === "audio" ? state.ad : state.banner);
+});
 document.addEventListener("keydown", event => {
   if (event.altKey || event.ctrlKey || event.metaKey) return;
   const target = event.target;
@@ -640,7 +703,7 @@ document.addEventListener("keydown", event => {
   if (event.code === "Space" && state.currentTrack) {
     event.preventDefault();
     togglePlayback();
-  } else if ((event.code === "ArrowLeft" || event.code === "ArrowRight") && state.currentTrack && Number.isFinite(audio.duration)) {
+  } else if ((event.code === "ArrowLeft" || event.code === "ArrowRight") && state.currentTrack && !state.ad && Number.isFinite(audio.duration)) {
     event.preventDefault();
     const direction = event.code === "ArrowRight" ? 1 : -1;
     audio.currentTime = Math.max(0, Math.min(audio.duration, audio.currentTime + direction * 5));
@@ -656,14 +719,19 @@ audio.addEventListener("timeupdate", updatePlayerTimeline);
 audio.addEventListener("loadedmetadata", updatePlayerTimeline);
 audio.addEventListener("durationchange", updatePlayerTimeline);
 audio.addEventListener("ended", () => {
+  if (state.ad) { finishAd(); return; }
   if (state.repeatCurrent && state.currentTrack) {
     audio.currentTime = 0;
+    listenTracker.trackStarted(trackId(state.currentTrack));
     audio.play().then(() => { isPlaying = true; }).catch(() => { isPlaying = false; });
     return;
   }
   isPlaying = false;
   playNext();
   if (!isPlaying) renderHome();
+});
+audio.addEventListener("error", () => {
+  if (state.ad) { state.ad = null; if (state.currentTrack) { startTrackAudio(state.currentTrack); audio.play().catch(() => {}); } renderHome(); }
 });
 audio.addEventListener("pause", () => { isPlaying = false; });
 audio.addEventListener("play", () => { isPlaying = true; });
@@ -723,7 +791,7 @@ loadTracks().then(() => {
     state.currentTrack = sharedTrack;
     state.queue = state.tracks;
     state.page = "explorer";
-    audio.src = sharedTrack.url;
+    startTrackAudio(sharedTrack);
   }
   renderHome();
 });

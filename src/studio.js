@@ -77,12 +77,15 @@ async function go(view, params = {}) {
     if (view === "dashboard") {
       studio.artists = (await api("/api/studio/artists")).artists;
     } else if (view === "artist") {
-      const [detail, releases] = await Promise.all([
+      const [detail, releases, earnings] = await Promise.all([
         api(`/api/studio/artists/${studio.artistId}`),
-        api(`/api/studio/artists/${studio.artistId}/releases`)
+        api(`/api/studio/artists/${studio.artistId}/releases`),
+        // Earnings are informative: a failure must not hide the rest of the profile.
+        api(`/api/studio/artists/${studio.artistId}/earnings`).catch(() => null)
       ]);
       studio.artist = detail;
       studio.releases = releases.releases;
+      studio.earnings = earnings;
     } else if (view === "release") {
       studio.release = await api(`/api/studio/releases/${studio.releaseId}`);
       if (!studio.artist || studio.artist.artist.id !== studio.release.release.artistId) {
@@ -233,6 +236,36 @@ function dashboardView() {
   </form>`;
 }
 
+const formatMoney = value => `${new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 }).format(value || 0)} MRU`;
+const formatCount = value => new Intl.NumberFormat("fr-FR").format(value || 0);
+const MONTH_NAMES = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+const monthLabel = month => `${MONTH_NAMES[Number(month.slice(5, 7)) - 1]} ${month.slice(0, 4)}`;
+
+function earningsBlock(earnings) {
+  if (!earnings) return "";
+  const { listens, months } = earnings;
+  const current = months[0];
+  const max = Math.max(1, ...listens.days.map(day => day.listens));
+  const totalEarned = months.reduce((sum, month) => sum + month.earnedMru, 0);
+  const totalPaid = months.reduce((sum, month) => sum + month.paidMru, 0);
+  return `<section class="mm-studio-card mm-earnings">
+    <div class="mm-studio-card-head"><h3>Écoutes et revenus</h3><span>${earnings.artistSharePercent} % des pubs pour toi</span></div>
+    <div class="mm-studio-stats">
+      <article><span>Écoutes (30 jours)</span><strong>${formatCount(listens.last30Days)}</strong></article>
+      <article><span>Gagné en ${monthLabel(current.month)}</span><strong>${formatMoney(current.earnedMru)}</strong></article>
+      <article><span>Reste à recevoir (6 mois)</span><strong>${formatMoney(Math.max(0, totalEarned - totalPaid))}</strong></article>
+    </div>
+    <div class="mm-chart" role="img" aria-label="Écoutes par jour sur 30 jours">${listens.days.map(day => `<span style="height:${Math.max(2, Math.round((day.listens / max) * 100))}%" title="${escapeHtml(day.day)} : ${formatCount(day.listens)}"></span>`).join("")}</div>
+    <div class="mm-earnings-columns">
+      <div><h4>Par mois</h4><table class="mm-earnings-table"><thead><tr><th>Mois</th><th>Écoutes</th><th>Pubs</th><th>Gagné</th><th>Reçu</th></tr></thead><tbody>
+        ${months.map(month => `<tr><td>${monthLabel(month.month)}</td><td>${formatCount(month.listens)}</td><td>${formatCount(month.impressions)}</td><td>${formatMoney(month.earnedMru)}</td><td>${formatMoney(month.paidMru)}</td></tr>`).join("")}
+      </tbody></table></div>
+      <div><h4>Tes titres les plus écoutés</h4>${listens.topTracks.length ? `<ol class="mm-top-tracks">${listens.topTracks.map(track => `<li><span><strong>${escapeHtml(track.title || "Titre")}</strong></span><b>${formatCount(track.listens)}</b></li>`).join("")}</ol>` : "<p>Pas encore d'écoute comptée. Partage tes titres !</p>"}</div>
+    </div>
+    <p class="mm-studio-muted">Une écoute compte après 30 secondes. Chaque pub diffusée pendant l'écoute de tes titres te rapporte ${earnings.artistSharePercent} % de sa valeur. Les paiements se font par mobile money à partir de ${formatMoney(earnings.payoutMinimumMru)}.</p>
+  </section>`;
+}
+
 function artistView() {
   const { artist, members, invitations, verification } = studio.artist;
   const isOwner = artist.role === "owner";
@@ -252,6 +285,7 @@ function artistView() {
           <button class="mm-secondary" type="submit">Demander la vérification</button>
         </form>`;
   return `${header(`${escapeHtml(artist.displayName)}${artist.verified ? ' <span class="mm-verified" title="Profil vérifié">✓</span>' : ""}`, `${ROLE_LABELS[artist.role]} de ce profil.`)}
+  ${earningsBlock(studio.earnings)}
   <div class="mm-studio-columns">
     <section class="mm-studio-card">
       <div class="mm-studio-card-head"><h3>Sorties</h3><span>${studio.releases.length}</span></div>

@@ -20,6 +20,14 @@ Mauritanian Music est une plateforme de streaming pensée pour mettre en avant l
 - Comptes et Studio Artiste (désactivés par défaut, voir [l'activation](docs/ACCOUNTS-ACTIVATION.md)) : inscription avec confirmation de l'adresse e-mail, connexion, mot de passe oublié, profils d'artiste, sorties en brouillon, envoi de morceaux, écoute privée, publication immédiate ou programmée, archivage, équipe avec invitations d'éditeurs, et badge vérifié accordé par un administrateur. Tant que les comptes ne sont pas activés, le Studio reste un aperçu en lecture seule construit à partir du catalogue.
 - Installation possible comme application web progressive (PWA). Le mode hors ligne conserve uniquement l'enveloppe de l'application ; l'écoute et le catalogue nécessitent une connexion.
 
+## Monétisation (publicités)
+
+- **Écoutes qualifiées** : une écoute compte après 30 secondes réellement jouées (ticket à usage unique, empreinte d'appareil hachée sans IP stockée, plafonds par jour).
+- **Publicités maison** : l'admin crée des campagnes audio (jouées entre les morceaux) ou bannières (en haut des pages), avec un prix et un nombre de diffusions achetées. Une diffusion vaut `prix / diffusions`.
+- **Partage** : chaque pub est attribuée à l'artiste du morceau écouté ; l'artiste reçoit sa part (60 % par défaut, réglable). Les pubs sans morceau reviennent à la plateforme.
+- **Suivi** : onglets Publicités, Revenus (par mois, export CSV, enregistrement des paiements mobile money), Écoutes et Réglages dans l'admin ; bloc « Écoutes et revenus » dans le Studio Artiste.
+- Les paiements restent manuels (Bankily, Masrvi, Sedad…) et sont enregistrés dans l'admin.
+
 ## Architecture
 
 - **Frontend :** JavaScript natif, Vite et CSS.

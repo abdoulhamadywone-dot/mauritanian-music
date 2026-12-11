@@ -1,3 +1,5 @@
+import { renderAdsPanel, renderRevenuePanel, renderStatsPanel, renderSettingsPanel } from "./admin-monetisation.js";
+
 // Catalogue administration page, mounted inside the main app shell.
 // The UPLOAD_TOKEN is kept in memory only: it is never written to storage,
 // so closing or reloading the tab locks the page again.
@@ -11,6 +13,15 @@ let token = "";
 let editingKey = "";
 let filter = "";
 let uploading = false;
+let tab = "catalogue";
+
+const TABS = [
+  ["catalogue", "Catalogue"],
+  ["ads", "Publicités"],
+  ["revenue", "Revenus"],
+  ["stats", "Écoutes"],
+  ["settings", "Réglages"]
+];
 
 function escapeHtml(value = "") {
   return String(value).replace(/[&<>"']/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
@@ -58,8 +69,17 @@ function render(message = "") {
       </form>`;
     return;
   }
-  root.innerHTML = `<header class="mm-admin-head"><div><p class="mm-kicker">ESPACE DE GESTION</p><h1>Administration</h1><p class="mm-section-intro">Ajoute, corrige ou retire les morceaux du catalogue public.</p></div><button class="mm-secondary" type="button" data-admin-lock>Verrouiller</button></header>
-    <div class="mm-admin-stats" data-admin-stats></div>
+  root.innerHTML = `<header class="mm-admin-head"><div><p class="mm-kicker">ESPACE DE GESTION</p><h1>Administration</h1><p class="mm-section-intro">Catalogue, publicités et revenus des artistes.</p></div><button class="mm-secondary" type="button" data-admin-lock>Verrouiller</button></header>
+    <nav class="mm-admin-tabs" aria-label="Sections de l’administration">${TABS.map(([id, label]) => `<button type="button" data-admin-tab="${id}" class="${tab === id ? "selected" : ""}" aria-pressed="${tab === id}">${label}</button>`).join("")}</nav>
+    <div data-admin-panel></div>`;
+  renderPanel();
+}
+
+function renderPanel() {
+  const panel = root.querySelector("[data-admin-panel]");
+  if (!panel) return;
+  if (tab === "catalogue") {
+    panel.innerHTML = `    <div class="mm-admin-stats" data-admin-stats></div>
     <div class="mm-admin-layout">
       <section class="mm-admin-card">
         <h2>Ajouter un morceau</h2>
@@ -96,7 +116,17 @@ function render(message = "") {
         <div class="mm-admin-list" data-admin-list></div>
       </section>
     </div>`;
-  refresh();
+    refresh();
+    return;
+  }
+  // Monetisation panels draw into a fresh element so their listeners never pile up.
+  const host = document.createElement("div");
+  panel.replaceChildren(host);
+  const ctx = { api, escapeHtml, tracks, token: () => token, lock };
+  if (tab === "ads") renderAdsPanel(host, ctx);
+  else if (tab === "revenue") renderRevenuePanel(host, ctx);
+  else if (tab === "stats") renderStatsPanel(host, ctx);
+  else if (tab === "settings") renderSettingsPanel(host, ctx);
 }
 
 /** Re-renders the stats and the track list (keeps the upload form intact). */
@@ -271,6 +301,14 @@ export function mountAdmin(element, mountOptions = {}) {
     const target = event.target.closest("button");
     if (!target || !root.contains(target)) return;
     if (target.matches("[data-admin-lock]")) lock();
+    else if (target.matches("[data-admin-tab]")) {
+      tab = target.dataset.adminTab;
+      root.querySelectorAll("[data-admin-tab]").forEach(button => {
+        button.classList.toggle("selected", button === target);
+        button.setAttribute("aria-pressed", String(button === target));
+      });
+      renderPanel();
+    }
     else if (target.matches("[data-admin-play]")) options.onPlay?.(target.dataset.adminPlay);
     else if (target.matches("[data-admin-start-edit]")) { editingKey = target.dataset.adminStartEdit; refresh(); }
     else if (target.matches("[data-admin-cancel]")) { editingKey = ""; refresh(); }
