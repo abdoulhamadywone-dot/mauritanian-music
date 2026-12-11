@@ -28,6 +28,9 @@ self.addEventListener("fetch", event => {
 
   // Never cache catalogue, account, upload, or audio API responses.
   if (url.pathname.startsWith("/api/")) return;
+  // Public share pages (/t/…, /a/…) are their own documents, not the app
+  // shell: leave them to the network so they never replace the cached "/".
+  if (/^\/[ta]\//.test(url.pathname)) return;
 
   // Always ask the server first for the document so a new release is visible
   // on the next navigation; use the cached shell only when offline.
