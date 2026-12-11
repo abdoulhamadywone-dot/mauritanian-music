@@ -84,6 +84,10 @@ function trackCard(track, index) {
     </div>
   </article>`;
 }
+function greeting() {
+  const hour = new Date().getHours();
+  return hour < 5 || hour >= 18 ? "Bonsoir" : hour < 12 ? "Bonjour" : "Bon après-midi";
+}
 function setPage(page) {
   state.page = page;
   state.query = "";
@@ -93,6 +97,7 @@ function setPage(page) {
 }
 function renderNav() {
   return `<aside class="mm-sidebar">
+    <div class="mm-side-panel mm-side-top">
     <a class="mm-logo" href="#" data-page="accueil"><span class="mm-logo-mark">M</span><span>MAURITANIAN<br><b>MUSIC</b></span></a>
     <nav class="mm-primary-nav" aria-label="Navigation principale">
       <button class="${state.page === "accueil" ? "active" : ""}" aria-current="${state.page === "accueil" ? "page" : "false"}" data-page="accueil"><span>⌂</span> Accueil</button>
@@ -100,15 +105,19 @@ function renderNav() {
       <button class="${state.page === "bibliotheque" ? "active" : ""}" aria-current="${state.page === "bibliotheque" ? "page" : "false"}" data-page="bibliotheque"><span>▤</span> Ma bibliothèque</button>
       <button class="${state.page === "artistes" || state.page === "artiste" ? "active" : ""}" aria-current="${state.page === "artistes" || state.page === "artiste" ? "page" : "false"}" data-page="artistes"><span>♫</span> Artistes</button>
     </nav>
-    <div class="mm-sidebar-rule"></div>
-    <div class="mm-sidebar-label">VOTRE MUSIQUE</div>
-    <button class="mm-side-action" data-create-playlist><span>＋</span> Créer une playlist</button>
-    <button class="mm-side-action" data-page="bibliotheque"><span>♥</span> Titres favoris</button>
-    <button class="mm-side-action" data-page="artistes-suivis"><span>♫</span> Artistes suivis (${state.followedArtists.length})</button>
-    ${state.playlists.map(playlist => `<button class="mm-side-action mm-playlist-link" data-playlist="${escapeHtml(playlist.id)}"><span>▤</span> ${escapeHtml(playlist.name)}</button>`).join("")}
-    <div class="mm-sidebar-bottom">
-      <button class="mm-studio-link" data-page="studio">Studio Artiste ↗</button>
-      <small>La musique de Mauritanie, partout.</small>
+    </div>
+    <div class="mm-side-panel mm-library">
+      <div class="mm-library-head"><span class="mm-sidebar-label"><span aria-hidden="true">▥</span> Votre bibliothèque</span><button class="mm-library-add" data-create-playlist aria-label="Créer une playlist" title="Créer une playlist">＋</button></div>
+      <div class="mm-library-list">
+        <button class="mm-side-action mm-library-item ${state.page === "bibliotheque" ? "active" : ""}" data-page="bibliotheque"><span class="mm-lib-icon mm-lib-favorites" aria-hidden="true">♥</span><span class="mm-lib-text"><strong>Titres favoris</strong><small>Playlist · ${state.favorites.length} titre${state.favorites.length > 1 ? "s" : ""}</small></span></button>
+        <button class="mm-side-action mm-library-item ${state.page === "artistes-suivis" ? "active" : ""}" data-page="artistes-suivis"><span class="mm-lib-icon mm-lib-artists" aria-hidden="true">♫</span><span class="mm-lib-text"><strong>Artistes suivis</strong><small>${state.followedArtists.length} artiste${state.followedArtists.length > 1 ? "s" : ""}</small></span></button>
+        ${state.playlists.map((playlist, index) => `<button class="mm-side-action mm-library-item mm-playlist-link ${state.page === "playlist" && state.selectedPlaylistId === playlist.id ? "active" : ""}" data-playlist="${escapeHtml(playlist.id)}"><span class="mm-lib-icon mm-lib-tone-${index % 4}" aria-hidden="true">▤</span><span class="mm-lib-text"><strong>${escapeHtml(playlist.name)}</strong><small>Playlist · ${(playlist.trackIds || []).length} titre${(playlist.trackIds || []).length > 1 ? "s" : ""}</small></span></button>`).join("")}
+        ${state.playlists.length ? "" : `<div class="mm-library-hint"><strong>Crée ta première playlist</strong><p>C’est simple, on va t’aider.</p><button data-create-playlist>Créer une playlist</button></div>`}
+      </div>
+      <div class="mm-sidebar-bottom">
+        <button class="mm-studio-link" data-page="studio">Studio Artiste ↗</button>
+        <small>La musique de Mauritanie, partout.</small>
+      </div>
     </div>
   </aside>`;
 }
@@ -263,7 +272,7 @@ function renderHome() {
   const preservedStudio = document.querySelector("#mm-studio-root");
   app.innerHTML = `<div class="mm-app">
     ${renderNav()}
-    <main class="mm-main">
+    <main class="mm-main mm-page-${escapeHtml(state.page)}">
       <header class="mm-topbar">
         <div class="mm-history"><button aria-label="Retour" onclick="history.back()">‹</button><button aria-label="Avancer" onclick="history.forward()">›</button></div>
         <label class="mm-search"><span>⌕</span><input id="mm-search-input" type="search" placeholder="Que veux-tu écouter ?" value="${escapeHtml(state.query)}"></label>
@@ -272,6 +281,17 @@ function renderHome() {
       ${state.catalogueError ? `<div class="mm-catalogue-error" role="alert"><div><strong>Connexion au catalogue impossible.</strong><p>Vérifie ta connexion Internet puis réessaie.</p></div><button type="button" data-retry-catalogue>Réessayer</button></div>` : ""}
       ${state.page === "studio" ? '<section id="mm-studio-root" class="mm-studio-root"></section>' : ""}
       ${state.page === "studio" && studioAccountsEnabled() === false ? studioPanel : ""}
+      ${state.page === "accueil" && !state.query ? `<section class="mm-greeting">
+        <div class="mm-chip-row"><button class="selected" data-page="accueil">Tout</button><button data-page="explorer">Musique</button><button data-page="artistes">Artistes</button><button data-page="bibliotheque">Favoris</button></div>
+        <h2 class="mm-greeting-title">${greeting()}</h2>
+        <div class="mm-quick-grid">
+          <button class="mm-quick-item" data-page="bibliotheque"><span class="mm-lib-icon mm-lib-favorites" aria-hidden="true">♥</span><strong>Titres favoris</strong></button>
+          <button class="mm-quick-item" data-page="explorer"><span class="mm-lib-icon mm-lib-tone-0" aria-hidden="true">⌕</span><strong>Tout le catalogue</strong></button>
+          <button class="mm-quick-item" data-page="artistes"><span class="mm-lib-icon mm-lib-tone-1" aria-hidden="true">♫</span><strong>Les artistes</strong></button>
+          <button class="mm-quick-item" data-page="artistes-suivis"><span class="mm-lib-icon mm-lib-artists" aria-hidden="true">✓</span><strong>Artistes suivis</strong></button>
+          ${state.playlists.slice(0, 4).map((playlist, index) => `<button class="mm-quick-item" data-playlist="${escapeHtml(playlist.id)}"><span class="mm-lib-icon mm-lib-tone-${(index + 2) % 4}" aria-hidden="true">▤</span><strong>${escapeHtml(playlist.name)}</strong></button>`).join("")}
+        </div>
+      </section>` : ""}
       ${state.page === "accueil" && !state.query ? `<section class="mm-welcome">
         <div><p class="mm-kicker">BIENVENUE SUR MAURITANIAN MUSIC</p>
           <h1>La bande-son<br>de <em>notre pays.</em></h1>
@@ -409,7 +429,9 @@ function bindHomeEvents() {
   document.querySelector("#mm-volume")?.addEventListener("input", event => {
     audio.volume = Math.min(1, Math.max(0, Number(event.target.value)));
     saveStore("mm_volume", audio.volume);
+    paintRange(event.target);
   });
+  paintRange(document.querySelector("#mm-volume"));
   updatePlayerTimeline();
 }
 function queueForCurrentPage() {
@@ -577,6 +599,14 @@ function addTrackToPlaylist(id) {
   state.page = "playlist";
   renderHome();
 }
+// Expose a range input's fill ratio to CSS so the played part is highlighted.
+function paintRange(input) {
+  if (!input) return;
+  const min = Number(input.min) || 0;
+  const max = Number(input.max) || 1;
+  const ratio = max > min ? (Number(input.value) - min) / (max - min) : 0;
+  input.style.setProperty("--mm-fill", `${Math.min(100, Math.max(0, ratio * 100))}%`);
+}
 function updatePlayerTimeline() {
   const seek = document.querySelector("#mm-seek");
   const current = document.querySelector("#mm-current-time");
@@ -586,6 +616,7 @@ function updatePlayerTimeline() {
   current.textContent = formatTime(audio.currentTime);
   duration.textContent = formatTime(total);
   seek.value = total > 0 ? String(Math.round((audio.currentTime / total) * 1000)) : "0";
+  paintRange(seek);
   seek.disabled = !state.currentTrack || total <= 0;
 }
 document.addEventListener("keydown", event => {
