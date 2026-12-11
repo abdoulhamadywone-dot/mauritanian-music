@@ -16,6 +16,8 @@ import { rateLimit } from "./ratelimit.js";
 import { AUDIO_TYPES, extensionFor, serveAudioObject } from "./audio.js";
 import { requireUploadToken, metadataHeader } from "./admin.js";
 import { notifyPayout, payoutMethodJson } from "./payouts.js";
+import { requireUser, audit, normalizeEmail } from "./auth.js";
+import { emailConfigured, sendEmail, appOrigin } from "./email.js";
 
 export const LISTEN_MIN_SECONDS = 30;
 const AD_AUDIO_MIN_SECONDS = 3;
@@ -574,11 +576,13 @@ async function artistBalances(env, { beforeDay = null, artistKey = null } = {}) 
   });
 }
 
-/** Admin "to pay" list: balances of closed months only (the current month is still running). */
-async function payoutsDue(env) {
+const METHOD_COOLDOWN_MS = 7 * 86400 * 1000;
+
+/** "To pay" list: balances of closed months only (the current month is still running). */
+export async function computeDue(env, now = new Date()) {
   const settings = await getSettings(env);
-  const currentMonth = today().slice(0, 7);
-  const closedMonth = new Date(Date.UTC(Number(currentMonth.slice(0, 4)), Number(currentMonth.slice(5, 7)) - 2, 1)).toISOString().slice(0, 7);
+  const currentMonth = now.toISOString().slice(0, 7);
+  const closedMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)).toISOString().slice(0, 7);
   const balances = (await artistBalances(env, { beforeDay: `${currentMonth}-01` })).filter(item => item.balanceMru > 0);
   const studioIds = balances.map(item => /^artist:([a-f0-9-]{36})$/.exec(item.artistKey)?.[1]).filter(Boolean);
   const methods = new Map();
@@ -586,12 +590,16 @@ async function payoutsDue(env) {
     const { results } = await env.DB.prepare(
       `SELECT * FROM artist_payout_methods WHERE artist_id IN (${studioIds.map(() => "?").join(",")})`
     ).bind(...studioIds).all();
-    for (const row of results) methods.set(`artist:${row.artist_id}`, payoutMethodJson(row, { full: true }));
+    for (const row of results) {
+      const changedAt = Date.parse(String(row.updated_at).replace(" ", "T") + "Z");
+      // A payout account changed a few days ago may have been redirected by someone else: check before paying.
+      methods.set(`artist:${row.artist_id}`, { ...payoutMethodJson(row, { full: true }), recentlyChanged: now.getTime() - changedAt < METHOD_COOLDOWN_MS });
+    }
   }
   const artists = balances
     .map(item => ({ ...item, payoutMethod: methods.get(item.artistKey) || null }))
     .sort((a, b) => Number(b.payable) - Number(a.payable) || b.balanceMru - a.balanceMru);
-  return json({
+  return {
     closedMonth,
     payoutMinimumMru: settings.payoutMinimumMru,
     totals: {
@@ -599,10 +607,15 @@ async function payoutsDue(env) {
       carriedOverMru: round2(artists.filter(item => !item.payable).reduce((sum, item) => sum + item.balanceMru, 0))
     },
     artists
-  });
+  };
 }
 
-async function createPayout(request, env) {
+/**
+ * Records a payment. With the admin key anything can be recorded; a treasurer
+ * (actor) must give a transaction reference and cannot pay more than the
+ * artist's closed-month balance.
+ */
+async function createPayout(request, env, actor = null) {
   const body = await readJson(request, ["artistKey", "artistName", "month", "amountMru", "method", "reference"]);
   const artistKey = text(body.artistKey, { field: "artiste", max: 200, required: true });
   if (!/^(artist|name):/.test(artistKey)) throw new HttpError(400, "Artiste inconnu.");
@@ -612,11 +625,17 @@ async function createPayout(request, env) {
   const amount = Number(body.amountMru);
   if (!Number.isFinite(amount) || amount <= 0 || amount > 100_000_000) throw new HttpError(400, "Montant invalide.");
   const method = text(body.method, { field: "moyen de paiement", max: 40, required: true });
-  const reference = text(body.reference, { field: "référence", max: 120 });
+  const reference = text(body.reference, { field: "référence", max: 120, required: Boolean(actor) });
+  if (actor) {
+    const due = await computeDue(env);
+    const row = due.artists.find(item => item.artistKey === artistKey);
+    if (!row || round2(amount) > row.balanceMru) throw new HttpError(400, "Le montant dépasse le solde dû à cet artiste.");
+  }
   const id = crypto.randomUUID();
   await env.DB.prepare(
-    "INSERT INTO artist_payouts (id, artist_key, artist_name, month, amount_mru, method, reference) VALUES (?, ?, ?, ?, ?, ?, ?)"
-  ).bind(id, artistKey, artistName, month, round2(amount), method, reference).run();
+    "INSERT INTO artist_payouts (id, artist_key, artist_name, month, amount_mru, method, reference, recorded_by_user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+  ).bind(id, artistKey, artistName, month, round2(amount), method, reference, actor?.id || null).run();
+  if (actor) await audit(env, actor.id, "payout.record", "artist_payout", id);
   await notifyPayout(env, artistKey, { amountMru: round2(amount), method, reference });
   return json({ ok: true, id }, 201);
 }
@@ -700,6 +719,121 @@ export async function artistEarnings(env, artistId) {
   };
 }
 
+// ---------- treasurers ----------
+
+/** A signed-in user with the treasurer role (or a platform admin) can pay artists. */
+async function requireTreasurer(request, env) {
+  const { user } = await requireUser(request, env);
+  if (user.is_platform_admin === 1) return user;
+  const role = await env.DB.prepare("SELECT 1 AS ok FROM platform_roles WHERE user_id = ? AND role = 'treasurer'").bind(user.id).first();
+  if (!role) throw new HttpError(403, "Ton compte n'a pas le rôle de trésorier.");
+  return user;
+}
+
+async function listTreasurers(env) {
+  const { results } = await env.DB.prepare(
+    `SELECT u.id, u.email, u.display_name, r.granted_at FROM platform_roles r JOIN users u ON u.id = r.user_id
+      WHERE r.role = 'treasurer' ORDER BY r.granted_at`
+  ).all();
+  return json({ treasurers: results.map(row => ({ userId: row.id, email: row.email, displayName: row.display_name, grantedAt: row.granted_at })) });
+}
+
+async function addTreasurer(request, env) {
+  const body = await readJson(request, ["email"]);
+  const email = normalizeEmail(body.email);
+  const user = await env.DB.prepare("SELECT id, status, email_verified_at FROM users WHERE email = ?").bind(email).first();
+  if (!user || user.status !== "active" || !user.email_verified_at) {
+    throw new HttpError(404, "Aucun compte actif et vérifié avec cette adresse : la personne doit d'abord créer son compte MrMusify.");
+  }
+  await env.DB.prepare("INSERT OR IGNORE INTO platform_roles (user_id, role) VALUES (?, 'treasurer')").bind(user.id).run();
+  await audit(env, null, "treasurer.grant", "user", user.id);
+  return listTreasurers(env);
+}
+
+async function removeTreasurer(env, userId) {
+  assertId(userId);
+  await env.DB.prepare("DELETE FROM platform_roles WHERE user_id = ? AND role = 'treasurer'").bind(userId).run();
+  await audit(env, null, "treasurer.revoke", "user", userId);
+  return listTreasurers(env);
+}
+
+// ---------- monthly payout cycle (cron) ----------
+
+const NOTIFY_FROM_DAY = 5;
+const REMIND_FROM_DAY = 12;
+
+async function payoutRecipients(env) {
+  const { results } = await env.DB.prepare(
+    `SELECT DISTINCT u.email, u.display_name FROM users u LEFT JOIN platform_roles r ON r.user_id = u.id AND r.role = 'treasurer'
+      WHERE u.status = 'active' AND u.email_verified_at IS NOT NULL AND (u.is_platform_admin = 1 OR r.user_id IS NOT NULL)`
+  ).all();
+  return results;
+}
+
+function formatMru(value) {
+  return `${new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 }).format(value)} MRU`;
+}
+
+async function emailPayoutTeam(env, { subject, intro }) {
+  if (!emailConfigured(env)) return 0;
+  let sent = 0;
+  for (const person of await payoutRecipients(env)) {
+    try {
+      await sendEmail(env, {
+        to: person.email,
+        subject,
+        intro: `Bonjour ${person.display_name}, ${intro}`,
+        actionLabel: "Ouvrir les paiements",
+        actionUrl: `${appOrigin(env)}/#admin`,
+        outro: "Tu reçois cet e-mail parce que tu es administrateur ou trésorier de MrMusify."
+      });
+      sent += 1;
+    } catch {
+      console.error("Payout team email delivery failed");
+    }
+  }
+  return sent;
+}
+
+/**
+ * Runs from the cron trigger. From the 5th of each month, sends the "to pay"
+ * list of the closed month once to admins and treasurers; from the 12th, sends
+ * one reminder if artists are still waiting. Never moves money by itself.
+ */
+export async function runPayoutCycle(env, now = new Date()) {
+  if (!env.DB || now.getUTCDate() < NOTIFY_FROM_DAY) return;
+  const closedMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)).toISOString().slice(0, 7);
+  const run = await env.DB.prepare("SELECT * FROM payout_runs WHERE month = ?").bind(closedMonth).first();
+  if (run?.notified_at && (run.reminded_at || now.getUTCDate() < REMIND_FROM_DAY)) return;
+  const due = await computeDue(env, now);
+  const payable = due.artists.filter(item => item.payable);
+  const missing = payable.filter(item => !item.payoutMethod).length;
+  const changed = payable.filter(item => item.payoutMethod?.recentlyChanged).length;
+  const details = `${payable.length} artiste${payable.length > 1 ? "s" : ""} pour ${formatMru(due.totals.payableMru)}${missing ? `, dont ${missing} sans moyen de paiement` : ""}${changed ? `, dont ${changed} avec un compte modifié il y a moins de 7 jours (à vérifier)` : ""}`;
+  if (!run?.notified_at) {
+    if (payable.length) {
+      await emailPayoutTeam(env, {
+        subject: `Paiements des artistes de ${closedMonth} : ${formatMru(due.totals.payableMru)} à verser — MrMusify`,
+        intro: `les revenus de ${closedMonth} sont arrêtés : ${details}. Envoie les paiements depuis le compte de MrMusify, puis clique sur « Marquer payé » avec la référence de chaque transaction.`
+      });
+    }
+    await env.DB.prepare(
+      `INSERT INTO payout_runs (month, payable_mru, artist_count, notified_at) VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+       ON CONFLICT(month) DO UPDATE SET payable_mru = excluded.payable_mru, artist_count = excluded.artist_count, notified_at = CURRENT_TIMESTAMP`
+    ).bind(closedMonth, due.totals.payableMru, payable.length).run();
+    return;
+  }
+  if (now.getUTCDate() >= REMIND_FROM_DAY && !run.reminded_at) {
+    if (payable.length) {
+      await emailPayoutTeam(env, {
+        subject: `Rappel : ${payable.length} artiste${payable.length > 1 ? "s attendent" : " attend"} leur paiement — MrMusify`,
+        intro: `il reste à payer ${details}.`
+      });
+    }
+    await env.DB.prepare("UPDATE payout_runs SET reminded_at = CURRENT_TIMESTAMP WHERE month = ?").bind(closedMonth).run();
+  }
+}
+
 // ---------- router ----------
 
 const DB_REQUIRED = new HttpError(503, "La base de données n'est pas configurée.");
@@ -712,7 +846,18 @@ export async function handleMonetisation(request, env, url) {
   if (path.startsWith("/api/ads/media/") && ["GET", "HEAD"].includes(method)) return adMedia(request, env, url);
 
   const isPublic = path === "/api/listens/start" || path === "/api/listens/complete" || path.startsWith("/api/ads/");
-  const isAdmin = /^\/api\/admin\/(ads|settings|revenue|payouts|stats)(\/|$)/.test(path);
+  const isAdmin = /^\/api\/admin\/(ads|settings|revenue|payouts|stats|treasurers)(\/|$)/.test(path);
+  if (path.startsWith("/api/treasury/")) {
+    if (!env.DB) throw DB_REQUIRED;
+    const user = await requireTreasurer(request, env);
+    if (path === "/api/treasury/payouts/due" && method === "GET") return json(await computeDue(env));
+    if (path === "/api/treasury/payouts" && method === "POST") {
+      assertSameOrigin(request, env);
+      await rateLimit(env, `treasury:user:${user.id}`, 60, 3600);
+      return createPayout(request, env, user);
+    }
+    return json({ error: "Route API introuvable." }, 404);
+  }
   if (!isPublic && !isAdmin) return null;
 
   if (isAdmin) {
@@ -727,7 +872,11 @@ export async function handleMonetisation(request, env, url) {
     if (path === "/api/admin/settings" && method === "PATCH") return updateSettings(request, env);
     if (path === "/api/admin/revenue" && method === "GET") return revenueReport(env, url);
     if (path === "/api/admin/payouts" && method === "POST") return createPayout(request, env);
-    if (path === "/api/admin/payouts/due" && method === "GET") return payoutsDue(env);
+    if (path === "/api/admin/payouts/due" && method === "GET") return json(await computeDue(env));
+    if (path === "/api/admin/treasurers" && method === "GET") return listTreasurers(env);
+    if (path === "/api/admin/treasurers" && method === "POST") return addTreasurer(request, env);
+    match = /^\/api\/admin\/treasurers\/([^/]+)$/.exec(path);
+    if (match && method === "DELETE") return removeTreasurer(env, match[1]);
     match = /^\/api\/admin\/payouts\/([^/]+)$/.exec(path);
     if (match && method === "DELETE") return deletePayout(env, match[1]);
     if (path === "/api/admin/stats" && method === "GET") return json(await listenStats(env));

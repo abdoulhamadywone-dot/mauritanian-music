@@ -18,6 +18,7 @@ MIGRATIONS = [
     ROOT / "migrations/0007_distribution.sql",
     ROOT / "migrations/0008_artist_links.sql",
     ROOT / "migrations/0009_payout_methods.sql",
+    ROOT / "migrations/0010_treasurer_and_payout_runs.sql",
 ]
 
 
@@ -57,7 +58,7 @@ def main():
         "artist_verification_requests", "rate_limits",
         "monetisation_settings", "listen_tickets", "device_daily_counters",
         "track_listens_daily", "ad_campaigns", "ad_tickets",
-        "ad_impressions_daily", "artist_payouts", "user_identities", "distribution_requests", "artist_payout_methods",
+        "ad_impressions_daily", "artist_payouts", "user_identities", "distribution_requests", "artist_payout_methods", "platform_roles", "payout_runs",
     }
     require(expected_tables <= tables, "One or more expected tables are missing")
 
@@ -331,6 +332,21 @@ def main():
         "Artist deletion did not cascade to its payout method",
     )
     print("PASS payout method constraints (provider, Mauritanian phone number, cascade)")
+
+    db.execute(
+        "INSERT INTO users (id, email, password_hash, display_name, status) VALUES (?, ?, ?, ?, ?)",
+        ("user-treasurer", "tresor@example.test", "test-hash", "Treasurer", "active"),
+    )
+    db.execute("INSERT INTO platform_roles (user_id, role) VALUES ('user-treasurer', 'treasurer')")
+    expect_integrity_error(db, "INSERT INTO platform_roles (user_id, role) VALUES ('user-treasurer', 'owner')")
+    expect_integrity_error(db, "INSERT INTO payout_runs (month) VALUES ('2026-1')")
+    db.execute("INSERT INTO payout_runs (month) VALUES ('2026-11')")
+    db.execute("DELETE FROM users WHERE id = 'user-treasurer'")
+    require(
+        db.execute("SELECT COUNT(*) FROM platform_roles").fetchone()[0] == 0,
+        "User deletion did not cascade to platform roles",
+    )
+    print("PASS treasurer roles and payout runs")
 
     db.close()
     print("All migration checks passed.")

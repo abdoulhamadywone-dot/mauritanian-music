@@ -3,7 +3,7 @@ import { audioUrl, checkAudioUpload, extensionFor, serveAudioObject } from "./se
 import { handleAuth, accountsEnabled, registrationOpen, getSession } from "./server/auth.js";
 import { handleStudio, publishDueReleases } from "./server/studio.js";
 import { handleAdmin, requireUploadToken, metadataHeader } from "./server/admin.js";
-import { handleMonetisation } from "./server/monetisation.js";
+import { handleMonetisation, runPayoutCycle } from "./server/monetisation.js";
 import { handleDistribution } from "./server/distribution.js";
 import { handlePayouts } from "./server/payouts.js";
 
@@ -257,10 +257,12 @@ export default {
     }
   },
 
-  // Cron trigger (see wrangler.jsonc): publishes scheduled releases when due.
+  // Cron trigger (see wrangler.jsonc): publishes scheduled releases when due
+  // and sends the monthly "artists to pay" list and its reminder.
   async scheduled(event, env, ctx) {
     if (!accountsEnabled(env)) return;
     ctx.waitUntil(publishDueReleases(env).catch(() => console.error("Scheduled publication failed")));
+    ctx.waitUntil(runPayoutCycle(env).catch(() => console.error("Payout cycle failed")));
   }
 };
 

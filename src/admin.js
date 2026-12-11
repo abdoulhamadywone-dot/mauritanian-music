@@ -11,6 +11,8 @@ const AUDIO_EXTENSIONS = /\.(mp3|m4a|aac|ogg|oga|wav|flac|webm)$/i;
 let root = null;
 let options = {};
 let token = "";
+// Treasurer mode: no admin key, the signed-in account must have the treasurer role.
+let treasury = false;
 let editingKey = "";
 let filter = "";
 let uploading = false;
@@ -52,15 +54,27 @@ async function api(path, init = {}) {
   return data;
 }
 
+async function treasuryApi(path, init = {}) {
+  const response = await fetch(path, { ...init, credentials: "same-origin" });
+  const data = await response.json().catch(() => ({}));
+  if (response.status === 401 || response.status === 403) {
+    lock(data.error || "Accès refusé.");
+    throw new Error(data.error || "Accès refusé.");
+  }
+  if (!response.ok) throw new Error(data.error || "L’opération a échoué.");
+  return data;
+}
+
 function lock(message = "") {
   token = "";
+  treasury = false;
   editingKey = "";
   render(message);
 }
 
 function render(message = "") {
   if (!root) return;
-  if (!token) {
+  if (!token && !treasury) {
     root.innerHTML = `<header class="mm-admin-head"><div><p class="mm-kicker">ESPACE DE GESTION</p><h1>Administration</h1><p class="mm-section-intro">Ajoute, corrige ou retire les morceaux du catalogue public.</p></div></header>
       <form class="mm-admin-card mm-admin-unlock" data-admin-unlock>
         <span class="mm-admin-lock-icon" aria-hidden="true">🔒</span>
@@ -69,7 +83,20 @@ function render(message = "") {
         <label class="mm-field">Clé de téléversement<input name="token" type="password" autocomplete="off" required /></label>
         <button class="mm-primary" type="submit">Déverrouiller</button>
         <p class="mm-admin-status ${message ? "error" : ""}" role="status">${escapeHtml(message)}</p>
-      </form>`;
+      </form>
+      <section class="mm-admin-card mm-admin-unlock mm-admin-treasury-entry">
+        <h2>Tu es trésorier ?</h2>
+        <p>Ouvre la liste des artistes à payer avec ton compte MrMusify, sans clé.</p>
+        <button class="mm-secondary" type="button" data-admin-treasury>Ouvrir les paiements</button>
+      </section>`;
+    return;
+  }
+  if (treasury) {
+    root.innerHTML = `<header class="mm-admin-head"><div><p class="mm-kicker">ESPACE TRÉSORIER</p><h1>Paiements</h1><p class="mm-section-intro">Les artistes à payer pour les mois terminés.</p></div><button class="mm-secondary" type="button" data-admin-lock>Fermer</button></header>
+      <div data-admin-panel></div>`;
+    const host = document.createElement("div");
+    root.querySelector("[data-admin-panel]").replaceChildren(host);
+    renderPayoutsPanel(host, { api: treasuryApi, escapeHtml, mode: "treasury" });
     return;
   }
   root.innerHTML = `<header class="mm-admin-head"><div><p class="mm-kicker">ESPACE DE GESTION</p><h1>Administration</h1><p class="mm-section-intro">Catalogue, publicités et revenus des artistes.</p></div><button class="mm-secondary" type="button" data-admin-lock>Verrouiller</button></header>
@@ -79,6 +106,7 @@ function render(message = "") {
 }
 
 function renderPanel() {
+  if (treasury) return;
   const panel = root.querySelector("[data-admin-panel]");
   if (!panel) return;
   if (tab === "catalogue") {
@@ -306,6 +334,7 @@ export function mountAdmin(element, mountOptions = {}) {
     const target = event.target.closest("button");
     if (!target || !root.contains(target)) return;
     if (target.matches("[data-admin-lock]")) lock();
+    else if (target.matches("[data-admin-treasury]")) { treasury = true; render(); }
     else if (target.matches("[data-admin-tab]")) {
       tab = target.dataset.adminTab;
       root.querySelectorAll("[data-admin-tab]").forEach(button => {
