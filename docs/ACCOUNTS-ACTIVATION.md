@@ -4,16 +4,13 @@ Le code des comptes, des sessions et du Studio Artiste est en place et testé, m
 
 Suis les étapes dans l'ordre. Aucune clé ni aucun mot de passe ne doit être écrit dans Git, dans le code ou dans un message.
 
-## 1. Fusionner le code
+## 1 et 2. Code et migrations : faits
 
-Fusionne la Pull Request dans `main`. Le déploiement automatique publie le nouveau Worker avec les comptes encore désactivés : rien ne change pour les visiteurs.
+Le code est fusionné dans `main` et déployé par l'intégration GitHub de Cloudflare (Workers Builds), qui publie le site à chaque mise à jour de `main`. Les migrations 0001 à 0004 ont été appliquées à la base D1 de production le 11 décembre 2026.
 
-## 2. Appliquer les migrations D1 (0001 à 0004)
+Pour une future migration 0005 : `npx wrangler d1 migrations apply "Mauritanian Music DB" --remote`, ou le workflow GitHub **Apply D1 migrations** si les secrets `CLOUDFLARE_API_TOKEN` (avec le droit D1 Edit) et `CLOUDFLARE_ACCOUNT_ID` sont à jour dans GitHub.
 
-1. Vérifie que les secrets GitHub Actions `CLOUDFLARE_API_TOKEN` (avec le droit D1 Edit) et `CLOUDFLARE_ACCOUNT_ID` existent.
-2. GitHub → **Actions** → **Apply D1 migrations** → **Run workflow** sur `main`.
-3. Saisis l'identifiant de la base : `a57d5ac9-b4fc-4242-9943-dfea614b6ae3`.
-4. Vérifie dans le journal que les quatre migrations sont appliquées.
+**Prérequis pour la suite : un nom de domaine.** Resend n'envoie d'e-mails à tous les destinataires que depuis un domaine vérifié qui t'appartient ; une adresse `workers.dev` ne suffit pas. Un domaine peut s'acheter directement dans Cloudflare (Domain Registration) puis être relié au Worker (Workers → mauritanian-music → Settings → Domains & Routes).
 
 ## 3. Configurer l'envoi d'e-mails (Resend)
 
