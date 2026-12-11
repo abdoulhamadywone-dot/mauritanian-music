@@ -184,8 +184,32 @@ function statusBadge(status) {
 const DISTRIBUTION_ACTIVE = ["pending", "approved", "delivered", "live"];
 const DISTRIBUTION_STEPS = ["pending", "approved", "delivered", "live"];
 
+const ARTIST_LINK_FIELDS = [
+  ["Site web", "websiteUrl", "https://..."],
+  ["YouTube", "youtubeUrl", "https://youtube.com/@..."],
+  ["Instagram", "instagramUrl", "https://instagram.com/..."],
+  ["TikTok", "tiktokUrl", "https://tiktok.com/@..."],
+  ["Facebook", "facebookUrl", "https://facebook.com/..."],
+  ["Spotify (profil artiste)", "spotifyUrl", "https://open.spotify.com/artist/..."],
+  ["Apple Music (profil artiste)", "appleMusicUrl", "https://music.apple.com/artist/..."],
+  ["Audiomack", "audiomackUrl", "https://audiomack.com/..."],
+  ["Boomplay", "boomplayUrl", "https://www.boomplay.com/artists/..."]
+];
+
+function presenceCard(presence, artist) {
+  if (!presence) return "";
+  const ready = presence.youtube && presence.social >= 2;
+  return `<section class="mm-studio-card mm-presence">
+    <div class="mm-studio-card-head"><h3>Présence en ligne</h3><span>${presence.filled} / ${presence.total}</span></div>
+    <p class="mm-studio-muted">Pas obligatoire pour distribuer, mais nécessaire plus tard pour protéger tes morceaux avec YouTube Content ID et obtenir ta chaîne officielle d'artiste : le distributeur vérifie ta chaîne YouTube, tes réseaux sociaux et tes profils sur les plateformes.</p>
+    <ul class="mm-presence-links">${presence.links.map(link => `<li class="${link.url ? "ok" : ""}"><span aria-hidden="true">${link.url ? "✓" : "○"}</span>${link.url ? `<a href="${escapeHtml(link.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(link.label)} ↗</a>` : escapeHtml(link.label)}</li>`).join("")}</ul>
+    <p class="${ready ? "mm-presence-ok" : "mm-studio-muted"}">${ready ? "Bonne base pour une demande Content ID." : "Conseil : ajoute au moins ta chaîne YouTube et deux réseaux sociaux actifs."}</p>
+    <button class="mm-secondary" type="button" data-go="artist" data-artist-id="${escapeHtml(artist.id)}">Compléter mes liens</button>
+  </section>`;
+}
+
 function distributionView() {
-  const { release, tracks, platforms, checklist, ready, canRequest, request } = studio.distribution;
+  const { release, tracks, platforms, checklist, ready, canRequest, request, presence } = studio.distribution;
   const artist = studio.artist.artist;
   const locked = Boolean(request && DISTRIBUTION_ACTIVE.includes(request.status));
   const platformName = id => platforms.find(platform => platform.id === id)?.label || id;
@@ -209,6 +233,7 @@ function distributionView() {
     <div class="mm-studio-card-head"><h3>Avant d'envoyer</h3><span>${done} / ${checklist.length}</span></div>
     <ul class="mm-checklist">${checklist.map(item => `<li class="${item.ok ? "ok" : ""}"><span aria-hidden="true">${item.ok ? "✓" : "○"}</span><div><strong>${escapeHtml(item.label)}</strong>${!item.ok && item.hint ? `<small>${escapeHtml(item.hint)}</small>` : ""}</div></li>`).join("")}</ul>
   </section>
+  ${presenceCard(presence, artist)}
   <fieldset class="mm-distribution-fields" ${locked ? "disabled" : ""}>
   ${locked ? '<p class="mm-studio-muted">Une demande est en cours : ces informations sont verrouillées.</p>' : ""}
   <div class="mm-studio-columns">
@@ -401,9 +426,10 @@ function artistView() {
         ${field("Ville", "city", { value: artist.city, max: 80 })}
         ${field("Langue principale", "primaryLanguage", { value: artist.primaryLanguage, max: 40 })}
         ${textarea("Biographie", "biography", artist.biography, 1500, "Présente l'artiste en quelques phrases.")}
-        ${field("Site web", "websiteUrl", { type: "url", value: artist.websiteUrl, max: 300, placeholder: "https://..." })}
-        ${field("Instagram", "instagramUrl", { type: "url", value: artist.instagramUrl, max: 300, placeholder: "https://instagram.com/..." })}
-        ${field("YouTube", "youtubeUrl", { type: "url", value: artist.youtubeUrl, max: 300, placeholder: "https://youtube.com/..." })}
+        <fieldset class="mm-link-fields"><legend>Liens publics</legend>
+          <p class="mm-studio-muted">Les distributeurs les vérifient avant d'ouvrir YouTube Content ID : chaîne YouTube avec des vidéos officielles, réseaux sociaux actifs, profils sur les plateformes.</p>
+          ${ARTIST_LINK_FIELDS.map(([label, name, placeholder]) => field(label, name, { type: "url", value: artist[name] || "", max: 300, placeholder })).join("")}
+        </fieldset>
         <button class="mm-primary" type="submit">Enregistrer le profil</button>
       </form>
     </section>

@@ -16,6 +16,7 @@ MIGRATIONS = [
     ROOT / "migrations/0005_monetisation.sql",
     ROOT / "migrations/0006_oauth_identities.sql",
     ROOT / "migrations/0007_distribution.sql",
+    ROOT / "migrations/0008_artist_links.sql",
 ]
 
 
@@ -63,6 +64,11 @@ def main():
         "INSERT INTO artists (id, slug, display_name) VALUES (?, ?, ?)",
         ("artist-1", "artist-one", "Artist One"),
     )
+    links = db.execute(
+        "SELECT tiktok_url, facebook_url, spotify_url, apple_music_url, audiomack_url, boomplay_url "
+        "FROM artists WHERE id = 'artist-1'"
+    ).fetchone()
+    require(links == ("",) * 6, "New artist link columns must default to an empty string")
     db.execute(
         "INSERT INTO users (id, email, password_hash, display_name, status) "
         "VALUES (?, ?, ?, ?, ?)",

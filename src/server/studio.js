@@ -80,9 +80,7 @@ function artistJson(row) {
     city: row.city,
     country: row.country,
     primaryLanguage: row.primary_language,
-    websiteUrl: row.website_url,
-    instagramUrl: row.instagram_url,
-    youtubeUrl: row.youtube_url,
+    ...Object.fromEntries(ARTIST_LINKS.map(link => [link.key, row[link.column] || ""])),
     verified: row.verified === 1,
     role: row.role,
     profileUpdatedAt: row.profile_updated_at
@@ -130,13 +128,29 @@ function artistFields(body, { requireName }) {
   if (body.biography !== undefined) fields.biography = text(body.biography, { field: "biographie", max: 1500, multiline: true });
   if (body.city !== undefined) fields.city = text(body.city, { field: "ville", max: 80 });
   if (body.primaryLanguage !== undefined) fields.primary_language = text(body.primaryLanguage, { field: "langue principale", max: 40 });
-  if (body.websiteUrl !== undefined) fields.website_url = httpsUrl(body.websiteUrl, { field: "site web" });
-  if (body.instagramUrl !== undefined) fields.instagram_url = httpsUrl(body.instagramUrl, { field: "Instagram", hosts: INSTAGRAM_HOSTS });
-  if (body.youtubeUrl !== undefined) fields.youtube_url = httpsUrl(body.youtubeUrl, { field: "YouTube", hosts: YOUTUBE_HOSTS });
+  for (const link of ARTIST_LINKS) {
+    if (body[link.key] !== undefined) fields[link.column] = httpsUrl(body[link.key], { field: link.label, hosts: link.hosts });
+  }
   return fields;
 }
 
-const ARTIST_BODY_FIELDS = ["displayName", "biography", "city", "primaryLanguage", "websiteUrl", "instagramUrl", "youtubeUrl"];
+/**
+ * Public links of an artist profile. Distributors check them before approving
+ * a label for YouTube Content ID, so they also go in the distribution package.
+ */
+export const ARTIST_LINKS = [
+  { key: "websiteUrl", column: "website_url", label: "Site web", hosts: null },
+  { key: "youtubeUrl", column: "youtube_url", label: "YouTube", hosts: YOUTUBE_HOSTS, social: true },
+  { key: "instagramUrl", column: "instagram_url", label: "Instagram", hosts: INSTAGRAM_HOSTS, social: true },
+  { key: "tiktokUrl", column: "tiktok_url", label: "TikTok", hosts: ["tiktok.com", "www.tiktok.com", "m.tiktok.com", "vm.tiktok.com"], social: true },
+  { key: "facebookUrl", column: "facebook_url", label: "Facebook", hosts: ["facebook.com", "www.facebook.com", "m.facebook.com", "fb.com"], social: true },
+  { key: "spotifyUrl", column: "spotify_url", label: "Spotify", hosts: ["open.spotify.com"], store: true },
+  { key: "appleMusicUrl", column: "apple_music_url", label: "Apple Music", hosts: ["music.apple.com"], store: true },
+  { key: "audiomackUrl", column: "audiomack_url", label: "Audiomack", hosts: ["audiomack.com", "www.audiomack.com"], store: true },
+  { key: "boomplayUrl", column: "boomplay_url", label: "Boomplay", hosts: ["boomplay.com", "www.boomplay.com"], store: true }
+];
+
+const ARTIST_BODY_FIELDS = ["displayName", "biography", "city", "primaryLanguage", ...ARTIST_LINKS.map(link => link.key)];
 const RELEASE_BODY_FIELDS = ["title", "releaseType", "description", "releaseDate", "upc", "copyrightLine"];
 const TRACK_BODY_FIELDS = ["title", "genre", "language", "trackNumber", "isrc", "explicitContent"];
 
