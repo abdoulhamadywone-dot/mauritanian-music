@@ -4,6 +4,7 @@ import { handleAuth, accountsEnabled, registrationOpen, getSession } from "./ser
 import { handleStudio, publishDueReleases } from "./server/studio.js";
 import { handleAdmin, requireUploadToken, metadataHeader } from "./server/admin.js";
 import { handleMonetisation } from "./server/monetisation.js";
+import { handleDistribution } from "./server/distribution.js";
 
 function safeKey(key) {
   return key.startsWith("tracks/") && !key.includes("..") && !key.startsWith("/");
@@ -35,7 +36,7 @@ async function publishedStudioTracks(env, keys) {
       const chunk = keys.slice(offset, offset + 90);
       const { results } = await env.DB.prepare(
         `SELECT t.r2_key, t.title, t.genre, t.language, t.track_number, t.explicit_content,
-                al.title AS album, al.published_at,
+                al.title AS album, al.published_at, al.id AS release_id, al.cover_key,
                 ar.display_name, ar.city, ar.biography, ar.instagram_url, ar.youtube_url, ar.verified
            FROM tracks t
            JOIN albums al ON al.id = t.album_id
@@ -89,6 +90,7 @@ async function listTracks(url, env) {
         artist: row.display_name,
         genre: row.genre || "Non classé",
         album: row.album || "",
+        coverUrl: row.cover_key ? `/api/covers/${row.release_id}` : "",
         language: row.language || "",
         artistCity: row.city || "",
         artistBio: row.biography || "",
@@ -214,6 +216,9 @@ async function route(request, env, url) {
   if (!env.MUSIC_STORE) {
     return json({ error: "Le stockage audio n'est pas configuré." }, 503);
   }
+
+  const distributionResponse = await handleDistribution(request, env, url);
+  if (distributionResponse) return distributionResponse;
 
   const studioResponse = await handleStudio(request, env, url);
   if (studioResponse) return studioResponse;

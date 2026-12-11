@@ -1,4 +1,5 @@
 import { renderAdsPanel, renderRevenuePanel, renderStatsPanel, renderSettingsPanel } from "./admin-monetisation.js";
+import { renderDistributionPanel } from "./admin-distribution.js";
 
 // Catalogue administration page, mounted inside the main app shell.
 // The UPLOAD_TOKEN is kept in memory only: it is never written to storage,
@@ -17,6 +18,7 @@ let tab = "catalogue";
 
 const TABS = [
   ["catalogue", "Catalogue"],
+  ["distribution", "Distribution"],
   ["ads", "Publicités"],
   ["revenue", "Revenus"],
   ["stats", "Écoutes"],
@@ -127,6 +129,7 @@ function renderPanel() {
   else if (tab === "revenue") renderRevenuePanel(host, ctx);
   else if (tab === "stats") renderStatsPanel(host, ctx);
   else if (tab === "settings") renderSettingsPanel(host, ctx);
+  else if (tab === "distribution") renderDistributionPanel(host, ctx);
 }
 
 /** Re-renders the stats and the track list (keeps the upload form intact). */
