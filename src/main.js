@@ -1,5 +1,5 @@
 import "./style.css";
-import { mountStudio, consumeAccountLinks, studioAccountsEnabled } from "./studio.js";
+import { mountStudio, consumeAccountLinks, studioAccountsEnabled, studioSession } from "./studio.js";
 import { mountAdmin, refreshAdmin } from "./admin.js";
 import { loadMonetisationConfig, createListenTracker, nextAudioAd, fetchBanner, reportAdImpression, reportAdClick } from "./monetisation.js";
 
@@ -32,7 +32,6 @@ const app = document.querySelector("#app");
 const audio = new Audio();
 audio.preload = "none";
 const listenTracker = createListenTracker(audio, { isPaused: () => Boolean(state.ad) });
-loadMonetisationConfig();
 let isPlaying = false;
 const storedVolume = Number(readStore("mm_volume", 0.8));
 audio.volume = Number.isFinite(storedVolume) ? Math.min(1, Math.max(0, storedVolume)) : 0.8;
@@ -378,7 +377,7 @@ function renderHome() {
   const studioSlot = document.querySelector("#mm-studio-root");
   if (studioSlot && preservedStudio) studioSlot.replaceWith(preservedStudio);
   else if (studioSlot) mountStudio(studioSlot, {
-    onSessionChange: () => { if (state.page === "studio") renderHome(); },
+    onSessionChange: () => { handleSignedOut(); if (state.page === "studio") renderHome(); },
     // A release was published or archived: refresh the public catalogue.
     onCatalogueChange: () => { loadTracks().then(renderHome); }
   });
@@ -743,6 +742,8 @@ async function fetchAllTracks() {
   for (let page = 0; page < 1000; page += 1) {
     const endpoint = cursor ? "/api/tracks?cursor=" + encodeURIComponent(cursor) : "/api/tracks";
     const response = await fetch(endpoint);
+    // The session ended (logout elsewhere, expiry): show the sign-in wall again.
+    if (response.status === 401) { location.reload(); return new Promise(() => {}); }
     if (!response.ok) throw new Error("Catalogue indisponible");
     const data = await response.json();
     if (Array.isArray(data.tracks)) tracks.push(...data.tracks);
@@ -781,9 +782,43 @@ if ("serviceWorker" in navigator) {
     });
   }, { once: true });
 }
-window.addEventListener("hashchange", render);
-if (consumeAccountLinks()) state.page = "studio";
-loadTracks().then(() => {
+// Members only: when accounts are on, visitors without a session see the
+// sign-in wall (the admin page too, which also needs its upload token).
+function renderGate() {
+  app.innerHTML = `<div class="mm-gate">
+    <div class="mm-gate-brand">
+      <span class="mm-logo"><span class="mm-logo-mark">M</span><span>MR<br><b>MUSIFY</b></span></span>
+      <h1>La bande-son <em>de notre pays.</em></h1>
+      <p>Connecte-toi ou crée ton compte gratuit pour écouter les artistes, les langues et les rythmes de Mauritanie.</p>
+    </div>
+    <div class="mm-gate-panel"><div id="mm-gate-studio" class="mm-studio-root"></div></div>
+  </div>`;
+  mountStudio(document.querySelector("#mm-gate-studio"), {
+    mode: "gate",
+    onSessionChange: () => { if (studioSession()?.user) location.reload(); }
+  });
+}
+function handleSignedOut() {
+  const session = studioSession();
+  if (session?.accountsEnabled && !session.user) location.reload();
+}
+let gated = false;
+window.addEventListener("hashchange", () => { if (!gated) render(); });
+async function boot() {
+  const linkPending = consumeAccountLinks();
+  let session = null;
+  try {
+    const response = await fetch("/api/auth/session", { credentials: "same-origin" });
+    if (response.ok) session = await response.json();
+  } catch { /* offline: fall back to the open catalogue */ }
+  if (session?.accountsEnabled && !session.user) {
+    gated = true;
+    renderGate();
+    return;
+  }
+  if (linkPending) state.page = "studio";
+  loadMonetisationConfig();
+  await loadTracks();
   if (state.page === "studio" || state.page === "admin") { renderHome(); refreshAdmin(); return; }
   const sharedTrackId = new URLSearchParams(location.search).get("track");
   const sharedTrack = sharedTrackId ? state.tracks.find(track => String(trackId(track)) === String(sharedTrackId)) : null;
@@ -794,5 +829,5 @@ loadTracks().then(() => {
     startTrackAudio(sharedTrack);
   }
   renderHome();
-});
-render();
+}
+boot();

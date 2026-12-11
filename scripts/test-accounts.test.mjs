@@ -176,8 +176,15 @@ async function uploadTrack(env, cookie, releaseId, title = "Morceau", extraHeade
   return result;
 }
 
+let listenerCounter = 0;
+/** A signed-in listener: every catalogue, audio and listen route needs an account. */
+async function listenerCookie(env) {
+  env.__listener ||= (await createVerifiedUser(env, `auditeur${++listenerCounter}@example.mr`, "Auditeur")).cookie;
+  return env.__listener;
+}
+
 async function catalogue(env) {
-  const result = await call(env, "/api/tracks", { origin: null });
+  const result = await call(env, "/api/tracks", { origin: null, cookie: await listenerCookie(env) });
   assert.equal(result.status, 200);
   return result.data.tracks;
 }
@@ -463,7 +470,7 @@ test("drafts stay private; publishing exposes them; archiving hides them again",
   // Draft: not in the catalogue and not playable publicly, but the owner can preview.
   assert.deepEqual((await catalogue(env)).map(track => track.title), ["Ancien titre"]);
   const key = env.DB.raw.prepare("SELECT r2_key FROM tracks WHERE id = ?").get(first.data.track.id).r2_key;
-  assert.equal((await call(env, "/api/audio/" + key, { origin: null })).status, 404);
+  assert.equal((await call(env, "/api/audio/" + key, { origin: null, cookie: await listenerCookie(env) })).status, 404);
   assert.equal((await call(env, `/api/studio/tracks/${first.data.track.id}/audio`, { origin: null, cookie: user.cookie })).status, 200);
 
   const published = await call(env, `/api/studio/releases/${release.id}/submit`, { method: "POST", cookie: user.cookie, body: {} });
@@ -474,8 +481,8 @@ test("drafts stay private; publishing exposes them; archiving hides them again",
   assert.equal(studioTrack.artist, "Ooleya Mint Amartichitt");
   assert.equal(studioTrack.album, "Sahel");
   assert.equal(studioTrack.language, "Hassaniya");
-  assert.equal((await call(env, studioTrack.url, { origin: null })).status, 200);
-  const ranged = await call(env, studioTrack.url, { origin: null, headers: { Range: "bytes=1-2" } });
+  assert.equal((await call(env, studioTrack.url, { origin: null, cookie: await listenerCookie(env) })).status, 200);
+  const ranged = await call(env, studioTrack.url, { origin: null, cookie: await listenerCookie(env), headers: { Range: "bytes=1-2" } });
   assert.equal(ranged.status, 206);
 
   // Profile edits are reflected in the public catalogue.
@@ -488,7 +495,7 @@ test("drafts stay private; publishing exposes them; archiving hides them again",
   const archived = await call(env, `/api/studio/releases/${release.id}/archive`, { method: "POST", cookie: user.cookie, body: {} });
   assert.equal(archived.data.release.status, "archived");
   assert.deepEqual((await catalogue(env)).map(track => track.title), ["Ancien titre"]);
-  assert.equal((await call(env, studioTrack.url, { origin: null })).status, 404);
+  assert.equal((await call(env, studioTrack.url, { origin: null, cookie: await listenerCookie(env) })).status, 404);
   const restored = await call(env, `/api/studio/releases/${release.id}/restore`, { method: "POST", cookie: user.cookie, body: {} });
   assert.equal(restored.data.release.status, "draft");
 });
@@ -501,9 +508,12 @@ test("the catalogue fails closed for studio uploads when D1 is unavailable", asy
   await uploadTrack(env, user.cookie, release.id, "Titre");
   await call(env, `/api/studio/releases/${release.id}/submit`, { method: "POST", cookie: user.cookie, body: {} });
   env.MUSIC_STORE.seed("tracks/legacy.mp3", [1], { title: "Ancien", artist: "A" });
+  const listener = await listenerCookie(env);
   const brokenEnv = { ...env, DB: { prepare: () => { throw new Error("D1 offline"); } } };
-  const result = await call(brokenEnv, "/api/tracks", { origin: null });
-  assert.deepEqual(result.data.tracks.map(track => track.title), ["Ancien"]);
+  // Sessions cannot be checked without D1, so nothing is served at all.
+  const result = await call(brokenEnv, "/api/tracks", { origin: null, cookie: listener });
+  assert.ok(result.status >= 500, String(result.status));
+  assert.equal(result.data?.tracks, undefined);
 });
 
 test("only allowed release transitions are accepted", async () => {
@@ -704,13 +714,13 @@ test("studio listens count only once published and earnings are visible to membe
   const key = env.DB.raw.prepare("SELECT r2_key FROM tracks WHERE id = ?").get(upload.data.track.id).r2_key;
 
   // A draft cannot collect listens.
-  assert.equal((await call(env, "/api/listens/start", { method: "POST", body: { key } })).status, 404);
+  assert.equal((await call(env, "/api/listens/start", { method: "POST", body: { key }, cookie: await listenerCookie(env) })).status, 404);
   await call(env, `/api/studio/releases/${release.id}/submit`, { method: "POST", cookie: user.cookie, body: {} });
-  const started = await call(env, "/api/listens/start", { method: "POST", body: { key }, ip: "10.9.9.9" });
+  const started = await call(env, "/api/listens/start", { method: "POST", body: { key }, ip: "10.9.9.9", cookie: await listenerCookie(env) });
   assert.equal(started.status, 201);
   // Pretend the listen started 40 seconds ago.
   env.DB.raw.prepare("UPDATE listen_tickets SET started_at = started_at - 40 WHERE id = ?").run(started.data.ticket);
-  const done = await call(env, "/api/listens/complete", { method: "POST", body: { ticket: started.data.ticket }, ip: "10.9.9.9" });
+  const done = await call(env, "/api/listens/complete", { method: "POST", body: { ticket: started.data.ticket }, ip: "10.9.9.9", cookie: await listenerCookie(env) });
   assert.equal(done.data.counted, true);
   const row = env.DB.raw.prepare("SELECT artist_key, artist_name FROM track_listens_daily").get();
   assert.equal(row.artist_key, `artist:${artist.id}`);
@@ -723,4 +733,19 @@ test("studio listens count only once published and earnings are visible to membe
   assert.equal(earnings.data.months.length, 6);
   assert.equal((await call(env, `/api/studio/artists/${artist.id}/earnings`, { cookie: outsider.cookie })).status, 404);
   assert.equal((await call(env, `/api/studio/artists/${artist.id}/earnings`)).status, 401);
+});
+
+test("every catalogue, audio, ad and admin route needs a signed-in account", async () => {
+  const env = makeEnv();
+  env.MUSIC_STORE.seed("tracks/legacy.mp3", [9], { title: "Ancien", artist: "A" });
+  for (const path of ["/api/tracks", "/api/audio/tracks/legacy.mp3", "/api/monetisation/config", "/api/ads/next?kind=banner", "/api/admin/session", "/api/studio/artists"]) {
+    const result = await call(env, path, { origin: null });
+    assert.equal(result.status, 401, path);
+    assert.equal(result.data.loginRequired, true, path);
+  }
+  for (const path of ["/api/health", "/api/auth/session"]) {
+    assert.equal((await call(env, path, { origin: null })).status, 200, path);
+  }
+  const tracks = await call(env, "/api/tracks", { origin: null, cookie: await listenerCookie(env) });
+  assert.deepEqual(tracks.data.tracks.map(track => track.title), ["Ancien"]);
 });
