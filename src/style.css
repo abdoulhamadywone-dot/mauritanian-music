@@ -1098,3 +1098,16 @@ button,input,select,textarea{font-family:var(--mm-font)}
 .mm-earnings-table td{padding:7px 6px;border-bottom:1px solid #ffffff0d}
 @media(max-width:800px){.mm-ad-figures{grid-template-columns:repeat(2,minmax(0,1fr))}.mm-revenue-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.mm-earnings-columns{grid-template-columns:1fr}}
 @media(max-width:650px){.mm-ad-link{display:none}.mm-admin-kind{grid-template-columns:1fr}}
+
+/* Sign-in wall */
+.mm-gate{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);min-height:100vh;background:var(--mm-bg,#121212)}
+.mm-gate-brand{display:flex;flex-direction:column;justify-content:center;gap:22px;padding:56px clamp(28px,5vw,72px);background:radial-gradient(circle at 80% 105%,#ffc40059 0,transparent 42%),linear-gradient(160deg,#006b3a 0%,#00a95c 55%,#0b3d24 100%)}
+.mm-gate-brand .mm-logo{display:inline-flex;align-items:center;gap:10px;color:#fff}
+.mm-gate-brand h1{margin:0;font-size:clamp(40px,5.4vw,76px);line-height:.95;letter-spacing:-.04em;font-weight:900}
+.mm-gate-brand h1 em{display:block;color:var(--mm-gold,#ffc400);font-style:normal}
+.mm-gate-brand p{max-width:440px;margin:0;color:#ffffffd9;font-size:17px;line-height:1.55}
+.mm-gate-panel{display:flex;align-items:center;justify-content:center;padding:40px clamp(20px,4vw,56px)}
+.mm-gate-panel>div{width:100%;max-width:760px}
+.mm-gate-panel .mm-studio-heading h1{font-size:clamp(32px,4vw,48px)}
+@media(max-width:900px){.mm-gate{grid-template-columns:1fr}.mm-gate-brand{padding:40px 22px 34px;gap:14px}.mm-gate-brand h1{font-size:42px}.mm-gate-panel{align-items:flex-start;padding:24px 16px 40px}}
+.mm-gate-brand .mm-logo b{color:var(--mm-gold,#ffc400)}

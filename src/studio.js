@@ -16,6 +16,8 @@ const studio = {
   session: { accountsEnabled: false, registrationOpen: false, user: null },
   sessionLoaded: false,
   view: "login",
+  // "gate": the Studio forms are the sign-in wall shown before the app.
+  mode: "studio",
   artistId: "",
   releaseId: "",
   artists: [],
@@ -121,6 +123,11 @@ async function refreshSession() {
 }
 
 /** true / false once the session is known, null while it is loading. */
+/** The last known session ({ accountsEnabled, registrationOpen, user }), or null while loading. */
+export function studioSession() {
+  return studio.sessionLoaded ? studio.session : null;
+}
+
 export function studioAccountsEnabled() {
   return studio.sessionLoaded ? studio.session.accountsEnabled : null;
 }
@@ -151,7 +158,7 @@ function select(label, name, options, selected) {
 
 function header(title, subtitle, back) {
   const user = studio.session.user;
-  return `<div class="mm-studio-heading"><div><p class="mm-kicker">ESPACE CRÉATEUR · MAURITANIE</p><h1>${title}</h1>${subtitle ? `<p>${subtitle}</p>` : ""}</div><span class="mm-studio-mark">♫</span></div>
+  return `<div class="mm-studio-heading"><div><p class="mm-kicker">${studio.mode === "gate" ? "MRMUSIFY · MAURITANIE" : "ESPACE CRÉATEUR · MAURITANIE"}</p><h1>${title}</h1>${subtitle ? `<p>${subtitle}</p>` : ""}</div><span class="mm-studio-mark">♫</span></div>
   ${user ? `<nav class="mm-studio-nav" aria-label="Studio">
     ${back ? `<button type="button" data-go="${back.view}" ${back.artistId ? `data-artist-id="${escapeHtml(back.artistId)}"` : ""}>← ${escapeHtml(back.label)}</button>` : ""}
     <button type="button" data-go="dashboard" class="${studio.view === "dashboard" ? "active" : ""}">Mes profils</button>
@@ -171,7 +178,8 @@ function statusBadge(status) {
 
 function loginView() {
   const open = studio.session.registrationOpen;
-  return `${header("Studio <em>Artiste.</em>", "Connecte-toi pour gérer ton profil, tes sorties et ton équipe.")}
+  const gate = studio.mode === "gate";
+  return `${gate ? noticeMarkup() : header("Studio <em>Artiste.</em>", "Connecte-toi pour gérer ton profil, tes sorties et ton équipe.")}
   <div class="mm-auth-grid">
     <form class="mm-studio-card mm-form" data-form="login">
       <h3>Connexion</h3>
@@ -182,7 +190,7 @@ function loginView() {
     </form>
     <div class="mm-studio-card mm-form">
       <h3>Nouveau sur MrMusify ?</h3>
-      <p>Crée un compte pour publier ta musique, compléter ton profil d'artiste et demander le badge vérifié.</p>
+      <p>${gate ? "Crée ton compte gratuit pour écouter toute la musique mauritanienne, suivre tes artistes et créer tes playlists." : "Crée un compte pour publier ta musique, compléter ton profil d'artiste et demander le badge vérifié."}</p>
       ${open ? `<button class="mm-secondary" type="button" data-go="register">Créer un compte</button>` : `<p class="mm-studio-muted">Les inscriptions ne sont pas encore ouvertes.</p>`}
       ${open ? `<button class="mm-link" type="button" data-go="resend">Je n'ai pas reçu l'e-mail de confirmation</button>` : ""}
     </div>
@@ -434,7 +442,7 @@ function render() {
   const root = studio.root;
   if (!root) return;
   let markup;
-  if (studio.loading && !studio.session.user && studio.view === "login") markup = header("Studio <em>Artiste.</em>") + '<p class="mm-studio-muted">Chargement…</p>';
+  if (studio.loading && !studio.session.user && studio.view === "login") markup = (studio.mode === "gate" ? "" : header("Studio <em>Artiste.</em>")) + '<p class="mm-studio-muted">Chargement…</p>';
   else if (!studio.session.accountsEnabled) {
     root.innerHTML = "";
     return;
@@ -443,7 +451,7 @@ function render() {
   else if (studio.view === "verify") markup = header("Confirmation de <em>l'adresse.</em>") + '<p class="mm-studio-muted">Vérification du lien…</p>';
   else if (!studio.session.user) {
     markup = { register: registerView, forgot: () => emailOnlyView("forgot"), resend: () => emailOnlyView("resend") }[studio.view]?.() || loginView();
-  } else if (studio.loading) markup = header("Studio <em>Artiste.</em>") + '<p class="mm-studio-muted">Chargement…</p>';
+  } else if (studio.loading) markup = (studio.mode === "gate" ? "" : header("Studio <em>Artiste.</em>")) + '<p class="mm-studio-muted">Chargement…</p>';
   else {
     markup = {
       artist: () => studio.artist ? artistView() : dashboardView(),
@@ -739,8 +747,9 @@ export function consumeAccountLinks() {
 }
 
 /** Mounts the Studio in `root` (once); later calls only re-attach the same node. */
-export async function mountStudio(root, { onSessionChange, onCatalogueChange } = {}) {
+export async function mountStudio(root, { onSessionChange, onCatalogueChange, mode } = {}) {
   studio.root = root;
+  if (mode) studio.mode = mode;
   if (onSessionChange) studio.onSessionChange = onSessionChange;
   if (onCatalogueChange) studio.onCatalogueChange = onCatalogueChange;
   bindRoot(root);

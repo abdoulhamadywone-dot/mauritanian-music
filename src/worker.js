@@ -1,6 +1,6 @@
 import { json, errorResponse } from "./server/http.js";
 import { audioUrl, checkAudioUpload, extensionFor, serveAudioObject } from "./server/audio.js";
-import { handleAuth, accountsEnabled, registrationOpen } from "./server/auth.js";
+import { handleAuth, accountsEnabled, registrationOpen, getSession } from "./server/auth.js";
 import { handleStudio, publishDueReleases } from "./server/studio.js";
 import { handleAdmin, requireUploadToken, metadataHeader } from "./server/admin.js";
 import { handleMonetisation } from "./server/monetisation.js";
@@ -204,6 +204,12 @@ async function route(request, env, url) {
 
   const authResponse = await handleAuth(request, env, url);
   if (authResponse) return authResponse;
+
+  // Members only: once accounts are on, every other API route (catalogue,
+  // audio, ads, Studio, admin) needs a signed-in, verified account.
+  if (accountsEnabled(env) && !(await getSession(request, env))) {
+    return json({ error: "Connecte-toi pour accéder à MrMusify.", loginRequired: true }, 401);
+  }
 
   if (!env.MUSIC_STORE) {
     return json({ error: "Le stockage audio n'est pas configuré." }, 503);
