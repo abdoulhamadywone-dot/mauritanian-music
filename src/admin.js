@@ -1,5 +1,11 @@
 import { renderAdsPanel, renderRevenuePanel, renderPayoutsPanel, renderStatsPanel, renderSettingsPanel } from "./admin-monetisation.js";
 import { renderDistributionPanel } from "./admin-distribution.js";
+import { CATEGORY_TAGS } from "./preferences.js";
+
+function categorySelect(track) {
+  const current = track.category || "music";
+  return `<select class="mm-admin-category" data-admin-category="${escapeHtml(track.key)}" aria-label="Type de contenu de ${escapeHtml(track.title)}" title="Type de contenu">${Object.entries(CATEGORY_TAGS).map(([value, label]) => `<option value="${value}" ${value === current ? "selected" : ""}>${label}</option>`).join("")}</select>`;
+}
 
 // Catalogue administration page, mounted inside the main app shell.
 // The UPLOAD_TOKEN is kept in memory only: it is never written to storage,
@@ -137,7 +143,8 @@ function renderPanel() {
             <label class="mm-field">Artiste<input name="artist" maxlength="120" required /></label>
             <label class="mm-field">Genre<input name="genre" maxlength="60" placeholder="Afro, traditionnel, rap…" /></label>
             <label class="mm-field">Langue<input name="language" maxlength="40" placeholder="Hassaniya, Pulaar, Soninké, Wolof…" /></label>
-            <label class="mm-field mm-admin-wide">Album / EP<input name="album" maxlength="120" placeholder="Facultatif" /></label>
+            <label class="mm-field">Type de contenu<select name="category">${Object.entries(CATEGORY_TAGS).map(([value, label]) => `<option value="${value}">${label}</option>`).join("")}</select></label>
+            <label class="mm-field">Album / EP<input name="album" maxlength="120" placeholder="Facultatif" /></label>
           </div>
           <details class="mm-admin-profile"><summary>Profil de l’artiste (facultatif)</summary>
             <div class="mm-admin-fields">
@@ -220,6 +227,7 @@ function refresh() {
       <div class="mm-admin-name"><strong>${escapeHtml(track.title)}</strong><small>${escapeHtml(track.artist)}${track.album ? ` · ${escapeHtml(track.album)}` : ""}</small></div>
       <span class="mm-admin-meta">${escapeHtml(track.genre || "Non classé")}${track.language ? ` · ${escapeHtml(track.language)}` : ""}</span>
       <span class="mm-admin-badge ${fromStudio ? "studio" : ""}">${fromStudio ? "Studio" : "Admin"}</span>
+      ${categorySelect(track)}
       <span class="mm-admin-meta">${formatSize(track.size)}<br>${formatDate(track.uploaded)}</span>
       <div class="mm-admin-actions">${fromStudio
         ? '<span class="mm-admin-note" title="Ce morceau se gère depuis le Studio Artiste">Géré dans le Studio</span>'
@@ -264,7 +272,7 @@ function upload(form) {
   request.setRequestHeader("Content-Type", file.type || "audio/mpeg");
   // Header values must be Latin-1: encode so Arabic or accented titles survive.
   request.setRequestHeader("X-Metadata-Encoding", "uri");
-  const headers = { title: "X-Track-Title", artist: "X-Track-Artist", genre: "X-Track-Genre", album: "X-Track-Album", language: "X-Track-Language", artistCity: "X-Artist-City", artistBio: "X-Artist-Bio", artistInstagram: "X-Artist-Instagram", artistYoutube: "X-Artist-YouTube" };
+  const headers = { title: "X-Track-Title", artist: "X-Track-Artist", genre: "X-Track-Genre", album: "X-Track-Album", language: "X-Track-Language", category: "X-Track-Category", artistCity: "X-Artist-City", artistBio: "X-Artist-Bio", artistInstagram: "X-Artist-Instagram", artistYoutube: "X-Artist-YouTube" };
   for (const [field, header] of Object.entries(headers)) {
     const value = String(values[field] || "").trim();
     if (value) request.setRequestHeader(header, encodeURIComponent(value));
@@ -320,6 +328,26 @@ async function saveEdit(form) {
   }
 }
 
+// Corrects the content type: Studio tracks change their whole release.
+async function changeCategory(select) {
+  const track = tracks().find(item => item.key === select.dataset.adminCategory);
+  if (!track) return;
+  const previous = track.category || "music";
+  select.disabled = true;
+  try {
+    const body = JSON.stringify({ category: select.value });
+    const headers = { "Content-Type": "application/json" };
+    if (track.source === "studio") await api(`/api/admin/releases/${encodeURIComponent(track.releaseId)}/category`, { method: "PATCH", headers, body });
+    else await api(`/api/admin/tracks?key=${encodeURIComponent(track.key)}`, { method: "PATCH", headers, body });
+    setStatus("[data-admin-list-status]", track.source === "studio" ? `Type changé pour toute la sortie « ${track.album || track.title} ».` : "Type de contenu enregistré.", "success");
+    options.onCatalogueChange?.();
+  } catch (error) {
+    select.value = previous;
+    select.disabled = false;
+    setStatus("[data-admin-list-status]", error.message, "error");
+  }
+}
+
 async function remove(key) {
   const track = tracks().find(item => item.key === key);
   if (!window.confirm(`Supprimer définitivement « ${track?.title || key} » ? Le fichier audio sera effacé.`)) return;
@@ -364,6 +392,7 @@ export function mountAdmin(element, mountOptions = {}) {
   });
   root.addEventListener("change", event => {
     if (event.target.matches("[data-admin-upload] [name=file]")) showFile(event.target.files[0]);
+    else if (event.target.matches("[data-admin-category]")) changeCategory(event.target);
   });
   root.addEventListener("dragover", event => {
     const drop = event.target.closest?.("[data-admin-drop]");

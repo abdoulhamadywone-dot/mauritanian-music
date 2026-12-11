@@ -1,7 +1,8 @@
 // Catalogue administration protected by the UPLOAD_TOKEN Worker secret.
 // The token travels in the Authorization header (never a cookie), so these
 // routes are not exposed to cross-site request forgery.
-import { HttpError, json, readJson, text, clientIp } from "./http.js";
+import { HttpError, json, readJson, text, clientIp, assertId, sqlNow } from "./http.js";
+import { category, storedCategory } from "./categories.js";
 import { rateLimit } from "./ratelimit.js";
 
 const encoder = new TextEncoder();
@@ -64,6 +65,7 @@ async function adminObject(env, key) {
 }
 
 const EDITABLE = {
+  category: { field: "type de contenu", max: 20, category: true },
   title: { field: "titre", max: 160, required: true },
   artist: { field: "artiste", max: 120, required: true },
   genre: { field: "genre", max: 60 },
@@ -77,7 +79,7 @@ async function updateTrack(request, env, url, safeKey) {
   const object = await adminObject(env, key);
   const metadata = { ...(object.customMetadata || {}) };
   for (const [name, options] of Object.entries(EDITABLE)) {
-    if (body[name] !== undefined) metadata[name] = text(body[name], options);
+    if (body[name] !== undefined) metadata[name] = options.category ? category(body[name]) : text(body[name], options);
   }
   // R2 has no metadata-only update: rewrite the object with its own bytes.
   const current = await env.MUSIC_STORE.get(key);
@@ -86,7 +88,7 @@ async function updateTrack(request, env, url, safeKey) {
     httpMetadata: { contentType: object.httpMetadata?.contentType || "audio/mpeg", cacheControl: "public, max-age=31536000, immutable" },
     customMetadata: metadata
   });
-  return json({ ok: true, key, title: metadata.title, artist: metadata.artist, genre: metadata.genre || "", album: metadata.album || "", language: metadata.language || "" });
+  return json({ ok: true, key, title: metadata.title, artist: metadata.artist, genre: metadata.genre || "", album: metadata.album || "", language: metadata.language || "", category: storedCategory(metadata.category) });
 }
 
 async function deleteTrack(env, url, safeKey) {
@@ -96,8 +98,26 @@ async function deleteTrack(env, url, safeKey) {
   return json({ ok: true, key });
 }
 
-/** Routes /api/admin/session and /api/admin/tracks. Returns null for other paths. */
+// The team can correct the category of a published Studio release (for
+// example music filed as religious), so the filters stay trustworthy.
+async function updateReleaseCategory(request, env, releaseId) {
+  assertId(releaseId);
+  const body = await readJson(request, ["category"]);
+  const value = category(body.category);
+  const updated = await env.DB.prepare("UPDATE albums SET category = ?, updated_at = ? WHERE id = ? RETURNING id")
+    .bind(value, sqlNow(), releaseId).first();
+  if (!updated) throw new HttpError(404, "Sortie introuvable.");
+  return json({ ok: true, releaseId, category: value });
+}
+
+/** Routes /api/admin/session, /api/admin/tracks and /api/admin/releases/:id/category. Returns null for other paths. */
 export async function handleAdmin(request, env, url, { safeKey }) {
+  const releaseCategory = /^\/api\/admin\/releases\/([^/]+)\/category$/.exec(url.pathname);
+  if (releaseCategory) {
+    if (request.method !== "PATCH") return json({ error: "Méthode non autorisée." }, 405);
+    await requireUploadToken(request, env);
+    return updateReleaseCategory(request, env, releaseCategory[1]);
+  }
   if (url.pathname === "/api/admin/session") {
     if (request.method !== "GET") return json({ error: "Méthode non autorisée." }, 405);
     await requireUploadToken(request, env);

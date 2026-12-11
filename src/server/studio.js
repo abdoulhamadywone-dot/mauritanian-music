@@ -10,6 +10,7 @@ import { rateLimit } from "./ratelimit.js";
 import { randomToken, hashToken, isWellFormedToken } from "./crypto.js";
 import { emailConfigured, sendEmail, appOrigin } from "./email.js";
 import { checkAudioUpload, extensionFor, serveAudioObject } from "./audio.js";
+import { category, storedCategory } from "./categories.js";
 
 const RELEASE_TYPES = ["single", "ep", "album", "compilation"];
 const RELEASE_LIMITS = {
@@ -18,6 +19,19 @@ const RELEASE_LIMITS = {
   album: { min: 2, max: 60, label: "Un album" },
   compilation: { min: 2, max: 100, label: "Une compilation" }
 };
+// Podcasts, sketches, sermons and poems come as one piece or as a series of
+// episodes: an "album" of such content is a series and may hold a single one.
+const SERIES_LIMITS = {
+  single: { min: 1, max: 3, label: "Un contenu unique" },
+  ep: { min: 1, max: 10, label: "Une mini-série" },
+  album: { min: 1, max: 500, label: "Une série" },
+  compilation: { min: 1, max: 500, label: "Une compilation" }
+};
+
+export function releaseLimits(release) {
+  const table = storedCategory(release.category) === "music" ? RELEASE_LIMITS : SERIES_LIMITS;
+  return table[release.release_type] || table.album;
+}
 const INVITE_MS = 7 * 86400 * 1000;
 const ISRC_PATTERN = /^[A-Z]{2}[A-Z0-9]{3}\d{7}$/;
 const UPC_PATTERN = /^\d{12,13}$/;
@@ -93,6 +107,7 @@ export function releaseJson(row) {
     artistId: row.artist_id,
     title: row.title,
     releaseType: row.release_type,
+    category: storedCategory(row.category),
     status: row.status,
     description: row.description,
     releaseDate: row.release_date,
@@ -151,7 +166,7 @@ export const ARTIST_LINKS = [
 ];
 
 const ARTIST_BODY_FIELDS = ["displayName", "biography", "city", "primaryLanguage", ...ARTIST_LINKS.map(link => link.key)];
-const RELEASE_BODY_FIELDS = ["title", "releaseType", "description", "releaseDate", "upc", "copyrightLine"];
+const RELEASE_BODY_FIELDS = ["title", "releaseType", "category", "description", "releaseDate", "upc", "copyrightLine"];
 const TRACK_BODY_FIELDS = ["title", "genre", "language", "trackNumber", "isrc", "explicitContent"];
 
 function releaseFields(body, { requireTitle }) {
@@ -161,6 +176,7 @@ function releaseFields(body, { requireTitle }) {
     if (!RELEASE_TYPES.includes(body.releaseType)) throw new HttpError(400, "Type de sortie invalide (single, ep, album ou compilation).");
     fields.release_type = body.releaseType;
   }
+  if (body.category !== undefined) fields.category = category(body.category);
   if (body.description !== undefined) fields.description = text(body.description, { field: "description", max: 1500, multiline: true });
   if (body.releaseDate !== undefined) {
     const value = text(body.releaseDate, { field: "date de sortie", max: 10 });
@@ -380,7 +396,7 @@ async function validateForPublication(env, release) {
   const { results: tracks } = await env.DB.prepare(
     "SELECT id, title, track_number, audio_size, r2_key FROM tracks WHERE album_id = ? ORDER BY track_number"
   ).bind(release.id).all();
-  const limits = RELEASE_LIMITS[release.release_type] || RELEASE_LIMITS.album;
+  const limits = releaseLimits(release);
   if (tracks.length < limits.min) throw new HttpError(400, `${limits.label} doit contenir au moins ${limits.min} morceau${limits.min > 1 ? "x" : ""}.`);
   if (tracks.length > limits.max) throw new HttpError(400, `${limits.label} ne peut pas dépasser ${limits.max} morceaux.`);
   const numbers = tracks.map(track => track.track_number);

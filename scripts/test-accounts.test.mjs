@@ -1226,3 +1226,77 @@ test("share extract keeps about 30 seconds, never the whole of a long file", () 
   // A short file is served whole.
   assert.equal(previewLength({ file: "a.mp3", object: object(5), durationSeconds: null }), 5);
 });
+
+test("content types: series rules, catalogue type, admin corrections and share kicker", async () => {
+  const env = makeEnv();
+  const owner = await createVerifiedUser(env, "podcast@example.mr");
+  const artist = await createArtist(env, owner.cookie, "Voix du Sahel");
+
+  assert.equal((await call(env, `/api/studio/artists/${artist.id}/releases`, { method: "POST", cookie: owner.cookie, body: { title: "X", releaseType: "single", category: "rap" } })).status, 400);
+
+  // A podcast "album" (series) can publish with a single episode; a music album cannot.
+  const series = await createRelease(env, owner.cookie, artist.id, { title: "Parlons vrai", releaseType: "album", category: "podcast" });
+  assert.equal(series.category, "podcast");
+  const music = await createRelease(env, owner.cookie, artist.id, { title: "Album", releaseType: "album" });
+  assert.equal(music.category, "music");
+  const episode = await uploadTrack(env, owner.cookie, series.id, "Épisode 1");
+  assert.equal(episode.status, 201);
+  await uploadTrack(env, owner.cookie, music.id, "Seul titre");
+  assert.equal((await call(env, `/api/studio/releases/${music.id}/submit`, { method: "POST", cookie: owner.cookie, body: {} })).status, 400);
+  const published = await call(env, `/api/studio/releases/${series.id}/submit`, { method: "POST", cookie: owner.cookie, body: {} });
+  assert.equal(published.status, 200, JSON.stringify(published.data));
+
+  const track = (await catalogue(env)).find(item => item.title === "Épisode 1");
+  assert.equal(track.category, "podcast");
+  assert.equal(track.releaseId, series.id);
+  const file = track.key.slice("tracks/".length);
+  assert.match(await (await call(env, `/t/${file}`, { origin: null })).response.text(), /PODCAST/);
+
+  // Admin correction of a published release: token required, value validated.
+  const path = `/api/admin/releases/${series.id}/category`;
+  assert.equal((await call(env, path, { method: "PATCH", cookie: owner.cookie, body: { category: "humour" } })).status, 401);
+  const auth = { Authorization: "Bearer admin-token" };
+  assert.equal((await call(env, path, { method: "PATCH", cookie: owner.cookie, headers: auth, body: { category: "rap" } })).status, 400);
+  assert.equal((await call(env, "/api/admin/releases/00000000-0000-4000-8000-000000000000/category", { method: "PATCH", cookie: owner.cookie, headers: auth, body: { category: "humour" } })).status, 404);
+  assert.equal((await call(env, path, { method: "PATCH", cookie: owner.cookie, headers: auth, body: { category: "humour" } })).status, 200);
+  assert.equal((await catalogue(env)).find(item => item.title === "Épisode 1").category, "humour");
+
+  // Admin uploads carry a type, defaulting to music; legacy files count as music.
+  env.MUSIC_STORE.seed("tracks/ancien.mp3", [1], { title: "Ancien", artist: "A" });
+  const upload = await call(env, "/api/upload", {
+    method: "POST", cookie: owner.cookie, raw: new Uint8Array([1, 2]),
+    headers: { ...auth, "Content-Type": "audio/mpeg", "Content-Length": "2", "X-Track-Title": "Prêche", "X-Track-Artist": "Imam", "X-Track-Category": "religious" }
+  });
+  assert.equal(upload.status, 201);
+  const badUpload = await call(env, "/api/upload", {
+    method: "POST", cookie: owner.cookie, raw: new Uint8Array([1, 2]),
+    headers: { ...auth, "Content-Type": "audio/mpeg", "Content-Length": "2", "X-Track-Title": "X", "X-Track-Artist": "Y", "X-Track-Category": "rap" }
+  });
+  assert.equal(badUpload.status, 400);
+  const all = await catalogue(env);
+  assert.equal(all.find(item => item.title === "Prêche").category, "religious");
+  assert.equal(all.find(item => item.title === "Ancien").category, "music");
+});
+
+test("listener preferences: validated, same-origin, reflected in the session", async () => {
+  const env = makeEnv();
+  const user = await createVerifiedUser(env, "fidele@example.mr");
+  const session = async () => (await call(env, "/api/auth/session", { origin: null, cookie: user.cookie })).data.user;
+  assert.deepEqual((await session()).hiddenCategories, []);
+  assert.equal((await session()).preferencesSet, false);
+
+  assert.equal((await call(env, "/api/auth/preferences", { method: "PUT", body: { hiddenCategories: ["music"] } })).status, 401);
+  assert.equal((await call(env, "/api/auth/preferences", { method: "PUT", cookie: user.cookie, origin: "https://evil.example", body: { hiddenCategories: ["music"] } })).status, 403);
+  assert.equal((await call(env, "/api/auth/preferences", { method: "PUT", cookie: user.cookie, body: { hiddenCategories: ["rap"] } })).status, 400);
+  assert.equal((await call(env, "/api/auth/preferences", { method: "PUT", cookie: user.cookie, body: { hiddenCategories: "music" } })).status, 400);
+
+  const saved = await call(env, "/api/auth/preferences", { method: "PUT", cookie: user.cookie, body: { hiddenCategories: ["podcast", "music", "music"] } });
+  assert.equal(saved.status, 200, JSON.stringify(saved.data));
+  assert.deepEqual((await session()).hiddenCategories, ["music", "podcast"]);
+  assert.equal((await session()).preferencesSet, true);
+
+  // "Tout voir": an empty list is a valid, recorded choice.
+  assert.equal((await call(env, "/api/auth/preferences", { method: "PUT", cookie: user.cookie, body: { hiddenCategories: [] } })).status, 200);
+  assert.deepEqual((await session()).hiddenCategories, []);
+  assert.equal((await session()).preferencesSet, true);
+});

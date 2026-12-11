@@ -19,6 +19,7 @@ MIGRATIONS = [
     ROOT / "migrations/0008_artist_links.sql",
     ROOT / "migrations/0009_payout_methods.sql",
     ROOT / "migrations/0010_treasurer_and_payout_runs.sql",
+    ROOT / "migrations/0011_content_categories.sql",
 ]
 
 
@@ -347,6 +348,25 @@ def main():
         "User deletion did not cascade to platform roles",
     )
     print("PASS treasurer roles and payout runs")
+
+    db.execute(
+        "INSERT INTO users (id, email, password_hash, display_name, status) VALUES (?, ?, ?, ?, ?)",
+        ("user-prefs", "prefs@example.test", "test-hash", "Prefs", "active"),
+    )
+    require(
+        db.execute("SELECT hidden_categories, content_preferences_set FROM users WHERE id = 'user-prefs'").fetchone() == ("", 0),
+        "New members must see everything until they choose",
+    )
+    expect_integrity_error(db, "UPDATE users SET content_preferences_set = 2 WHERE id = 'user-prefs'")
+    db.execute("INSERT INTO artists (id, slug, display_name) VALUES ('artist-cat', 'artist-cat', 'Cat')")
+    db.execute("INSERT INTO albums (id, artist_id, title, slug) VALUES ('album-cat', 'artist-cat', 'Cat', 'cat')")
+    require(
+        db.execute("SELECT category FROM albums WHERE id = 'album-cat'").fetchone()[0] == "music",
+        "Existing and new releases default to music",
+    )
+    db.execute("UPDATE albums SET category = 'religious' WHERE id = 'album-cat'")
+    expect_integrity_error(db, "UPDATE albums SET category = 'sport' WHERE id = 'album-cat'")
+    print("PASS content categories and member preferences")
 
     db.close()
     print("All migration checks passed.")

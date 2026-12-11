@@ -2,7 +2,21 @@
 // All authorization happens on the server; this module only renders what the
 // API allows and never stores credentials (the session is an HttpOnly cookie).
 
+import { CATEGORY_TAGS, preferencesFields, checkedCategories, savePreferences } from "./preferences.js";
+
 const RELEASE_TYPES = { single: "Single", ep: "EP", album: "Album", compilation: "Compilation" };
+// Podcasts, sketches, sermons and poems: an "album" is a series of episodes.
+const SERIES_TYPES = { single: "Contenu unique", ep: "Mini-série", album: "Série / émission", compilation: "Compilation" };
+const CATEGORY_OPTIONS = {
+  music: "🎵 Musique",
+  slam: "🎤 Slam & poésie",
+  podcast: "🎙️ Podcast",
+  humour: "😂 Humour",
+  religious: "🕌 Religieux"
+};
+function releaseTypeLabel(release) {
+  return ((release.category || "music") === "music" ? RELEASE_TYPES : SERIES_TYPES)[release.releaseType];
+}
 const STATUS_LABELS = { draft: "Brouillon", scheduled: "Programmée", published: "Publiée", archived: "Archivée" };
 const ROLE_LABELS = { owner: "Propriétaire", editor: "Éditeur" };
 const PENDING_INVITE_KEY = "mm_pending_invitation";
@@ -434,7 +448,7 @@ function artistView() {
   const isOwner = artist.role === "owner";
   const releases = studio.releases.map(release => `<li><button type="button" data-go="release" data-release-id="${escapeHtml(release.id)}">
       <span class="mm-studio-release-icon">♫</span>
-      <span><strong>${escapeHtml(release.title)}</strong><small>${RELEASE_TYPES[release.releaseType]} · ${release.trackCount} morceau${release.trackCount > 1 ? "x" : ""}${release.status === "scheduled" ? " · le " + formatDate(release.scheduledAt) : ""}</small></span>
+      <span><strong>${escapeHtml(release.title)}</strong><small>${CATEGORY_TAGS[release.category || "music"]} · ${releaseTypeLabel(release)} · ${release.trackCount} morceau${release.trackCount > 1 ? "x" : ""}${release.status === "scheduled" ? " · le " + formatDate(release.scheduledAt) : ""}</small></span>
       ${statusBadge(release.status)}
     </button></li>`).join("");
   const verificationBlock = artist.verified
@@ -458,7 +472,9 @@ function artistView() {
       <form class="mm-form" data-form="create-release">
         <h4>Nouvelle sortie</h4>
         ${field("Titre", "title", { required: true, max: 160 })}
-        ${select("Type", "releaseType", RELEASE_TYPES, "single")}
+        ${select("Type de contenu", "category", CATEGORY_OPTIONS, "music")}
+        ${select("Format", "releaseType", { single: "Single · contenu unique", ep: "EP · mini-série", album: "Album · série / émission", compilation: "Compilation" }, "single")}
+        <p class="mm-studio-muted">Choisis bien le type : les auditeurs peuvent masquer la musique, les podcasts, l’humour ou le contenu religieux. Pour un podcast, une « série » regroupe tes épisodes.</p>
         <button class="mm-primary" type="submit">Créer le brouillon</button>
       </form>
     </section>
@@ -533,7 +549,7 @@ function releaseView() {
     actions = `<p>Cette sortie est archivée et n'est plus visible dans le catalogue.</p><button class="mm-secondary" type="button" data-action="restore">Remettre en brouillon</button>`;
   }
   const progress = studio.uploadProgress;
-  return `${header(escapeHtml(release.title), `${RELEASE_TYPES[release.releaseType]} de ${escapeHtml(artist.displayName)} · ${STATUS_LABELS[release.status]}`, { view: "artist", artistId: artist.id, label: artist.displayName })}
+  return `${header(escapeHtml(release.title), `${CATEGORY_TAGS[release.category || "music"]} · ${releaseTypeLabel(release)} de ${escapeHtml(artist.displayName)} · ${STATUS_LABELS[release.status]}`, { view: "artist", artistId: artist.id, label: artist.displayName })}
   <section class="mm-studio-card mm-release-status">
     <div class="mm-studio-card-head"><h3>Publication</h3>${statusBadge(release.status)}</div>
     ${actions}
@@ -564,7 +580,8 @@ function releaseView() {
       <form class="mm-form" data-form="release">
         <fieldset ${draft ? "" : "disabled"}>
         ${field("Titre", "title", { value: release.title, required: true, max: 160 })}
-        ${select("Type", "releaseType", RELEASE_TYPES, release.releaseType)}
+        ${select("Type de contenu", "category", CATEGORY_OPTIONS, release.category || "music")}
+        ${select("Format", "releaseType", { single: "Single · contenu unique", ep: "EP · mini-série", album: "Album · série / émission", compilation: "Compilation" }, release.releaseType)}
         ${textarea("Description", "description", release.description)}
         ${field("Date de sortie affichée", "releaseDate", { type: "date", value: release.releaseDate || "" })}
         ${field("Code UPC (facultatif)", "upc", { value: release.upc, max: 13, placeholder: "12 ou 13 chiffres" })}
@@ -579,6 +596,12 @@ function releaseView() {
 function accountView() {
   const user = studio.session.user;
   return `${header("Mon <em>compte.</em>", escapeHtml(user.email))}
+  <form class="mm-studio-card mm-form mm-narrow" data-form="preferences">
+    <h3>Mes préférences de contenu</h3>
+    <p>Coche ce que tu ne veux pas voir sur MrMusify : accueil, recherche, artistes et lecture automatique.</p>
+    ${preferencesFields(user.hiddenCategories || [])}
+    <button class="mm-primary" type="submit">Enregistrer mes préférences</button>
+  </form>
   <form class="mm-studio-card mm-form mm-narrow" data-form="change-password">
     <h3>Changer de mot de passe</h3>
     <p>Tes autres appareils seront déconnectés.</p>
@@ -740,6 +763,12 @@ const FORM_HANDLERS = {
     studio.token = "";
     studio.view = "login";
     setNotice("success", result.message);
+    render();
+  },
+  async preferences(form) {
+    const hidden = await savePreferences(checkedCategories(form));
+    studio.session.user = { ...studio.session.user, hiddenCategories: hidden, preferencesSet: true };
+    setNotice("success", hidden.length ? "Préférences enregistrées. Le contenu masqué n’apparaîtra plus." : "Préférences enregistrées : tu vois tout le contenu.");
     render();
   },
   async "change-password"(form, values) {
