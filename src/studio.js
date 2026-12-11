@@ -79,15 +79,17 @@ async function go(view, params = {}) {
     if (view === "dashboard") {
       studio.artists = (await api("/api/studio/artists")).artists;
     } else if (view === "artist") {
-      const [detail, releases, earnings] = await Promise.all([
+      const [detail, releases, earnings, payoutMethod] = await Promise.all([
         api(`/api/studio/artists/${studio.artistId}`),
         api(`/api/studio/artists/${studio.artistId}/releases`),
         // Earnings are informative: a failure must not hide the rest of the profile.
-        api(`/api/studio/artists/${studio.artistId}/earnings`).catch(() => null)
+        api(`/api/studio/artists/${studio.artistId}/earnings`).catch(() => null),
+        api(`/api/studio/artists/${studio.artistId}/payout-method`).catch(() => null)
       ]);
       studio.artist = detail;
       studio.releases = releases.releases;
       studio.earnings = earnings;
+      studio.payoutMethod = payoutMethod;
     } else if (view === "release") {
       studio.release = await api(`/api/studio/releases/${studio.releaseId}`);
       if (!studio.artist || studio.artist.artist.id !== studio.release.release.artistId) {
@@ -375,7 +377,7 @@ function earningsBlock(earnings) {
     <div class="mm-studio-stats">
       <article><span>Écoutes (30 jours)</span><strong>${formatCount(listens.last30Days)}</strong></article>
       <article><span>Gagné en ${monthLabel(current.month)}</span><strong>${formatMoney(current.earnedMru)}</strong></article>
-      <article><span>Reste à recevoir (6 mois)</span><strong>${formatMoney(Math.max(0, totalEarned - totalPaid))}</strong></article>
+      <article><span>Solde à recevoir</span><strong>${formatMoney(earnings.balanceMru ?? Math.max(0, totalEarned - totalPaid))}</strong></article>
     </div>
     <div class="mm-chart" role="img" aria-label="Écoutes par jour sur 30 jours">${listens.days.map(day => `<span style="height:${Math.max(2, Math.round((day.listens / max) * 100))}%" title="${escapeHtml(day.day)} : ${formatCount(day.listens)}"></span>`).join("")}</div>
     <div class="mm-earnings-columns">
@@ -385,6 +387,32 @@ function earningsBlock(earnings) {
       <div><h4>Tes titres les plus écoutés</h4>${listens.topTracks.length ? `<ol class="mm-top-tracks">${listens.topTracks.map(track => `<li><span><strong>${escapeHtml(track.title || "Titre")}</strong></span><b>${formatCount(track.listens)}</b></li>`).join("")}</ol>` : "<p>Pas encore d'écoute comptée. Partage tes titres !</p>"}</div>
     </div>
     <p class="mm-studio-muted">Une écoute compte après 30 secondes. Chaque pub diffusée pendant l'écoute de tes titres te rapporte ${earnings.artistSharePercent} % de sa valeur. Les paiements se font par mobile money à partir de ${formatMoney(earnings.payoutMinimumMru)}.</p>
+  </section>`;
+}
+
+function payoutCard() {
+  const data = studio.payoutMethod;
+  if (!data) return "";
+  const { method, canEdit, providers } = data;
+  const earnings = studio.earnings;
+  const history = earnings?.payouts || [];
+  const current = method
+    ? `<p class="mm-payout-current"><strong>${escapeHtml(method.providerLabel)}</strong> · ${escapeHtml(method.phone)}${method.holderName ? ` · ${escapeHtml(method.holderName)}` : ""}</p>`
+    : '<p class="mm-studio-muted">Aucun moyen de paiement : indique ton compte pour recevoir tes revenus.</p>';
+  const form = canEdit ? `<form class="mm-form" data-form="payout-method">
+      ${select("Opérateur", "provider", providers, method?.provider || "bankily")}
+      ${field("Numéro du compte", "phone", { type: "tel", value: method?.phone || "", required: true, max: 20, placeholder: "22 12 34 56", hint: "8 chiffres, le numéro lié à ton compte mobile money." })}
+      ${field("Nom du titulaire", "holderName", { value: method?.holderName || "", required: true, min: 2, max: 120, hint: "Tel qu'il apparaît sur le compte : nous le vérifions avant chaque paiement." })}
+      <button class="mm-primary" type="submit">${method ? "Mettre à jour" : "Enregistrer"}</button>
+      ${method ? '<button class="mm-link" type="button" data-action="delete-payout-method">Supprimer ce moyen de paiement</button>' : ""}
+    </form>` : '<p class="mm-studio-muted">Seul un propriétaire du profil peut changer le moyen de paiement.</p>';
+  return `<section class="mm-studio-card mm-payout-card">
+    <div class="mm-studio-card-head"><h3>Paiements</h3>${earnings ? `<span>${formatMoney(earnings.balanceMru)} à recevoir</span>` : ""}</div>
+    ${current}
+    ${form}
+    <p class="mm-studio-muted">Les revenus d'un mois sont payés au début du mois suivant, dès que ton solde atteint ${formatMoney(earnings?.payoutMinimumMru)}. En dessous, il est reporté. Chaque changement de compte est signalé par e-mail à tous les propriétaires du profil.</p>
+    <h4>Historique</h4>
+    ${history.length ? `<ul class="mm-payout-history">${history.map(payout => `<li><span><strong>${formatMoney(payout.amountMru)}</strong><small>${escapeHtml(payout.method)}${payout.reference ? ` · réf. ${escapeHtml(payout.reference)}` : ""}</small></span><time>${formatDate(payout.paidAt)}</time></li>`).join("")}</ul>` : "<p class=\"mm-studio-muted\">Aucun paiement pour l'instant.</p>"}
   </section>`;
 }
 
@@ -408,6 +436,7 @@ function artistView() {
         </form>`;
   return `${header(`${escapeHtml(artist.displayName)}${artist.verified ? ' <span class="mm-verified" title="Profil vérifié">✓</span>' : ""}`, `${ROLE_LABELS[artist.role]} de ce profil.`)}
   ${earningsBlock(studio.earnings)}
+  ${payoutCard()}
   <div class="mm-studio-columns">
     <section class="mm-studio-card">
       <div class="mm-studio-card-head"><h3>Sorties</h3><span>${studio.releases.length}</span></div>
@@ -709,6 +738,11 @@ const FORM_HANDLERS = {
     setNotice("success", "Profil créé. Complète-le puis crée ta première sortie.");
     await go("artist", { artistId: result.artist.id, keepNotice: true });
   },
+  async "payout-method"(form, values) {
+    studio.payoutMethod = await api(`/api/studio/artists/${studio.artistId}/payout-method`, { method: "PUT", body: values });
+    setNotice("success", "Moyen de paiement enregistré. Les propriétaires du profil ont été prévenus par e-mail.");
+    render();
+  },
   async "artist-profile"(form, values) {
     const body = { ...values };
     if (studio.artist.artist.verified && body.displayName === studio.artist.artist.displayName) delete body.displayName;
@@ -852,6 +886,12 @@ const ACTION_HANDLERS = {
     await api(`/api/studio/artists/${studio.artistId}/members/${button.dataset.userId}`, { method: "DELETE" });
     setNotice("success", self ? "Tu as quitté l'équipe." : "Membre retiré.");
     await (self ? go("dashboard", { keepNotice: true }) : go("artist", { keepNotice: true }));
+  },
+  async "delete-payout-method"() {
+    if (!confirm("Supprimer ce moyen de paiement ? Tes revenus restent sur ton solde.")) return;
+    studio.payoutMethod = await api(`/api/studio/artists/${studio.artistId}/payout-method`, { method: "DELETE" });
+    setNotice("success", "Moyen de paiement supprimé.");
+    render();
   },
   async "revoke-invite"(button) {
     await api(`/api/studio/artists/${studio.artistId}/invitations/${button.dataset.inviteId}`, { method: "DELETE" });

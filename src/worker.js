@@ -5,6 +5,7 @@ import { handleStudio, publishDueReleases } from "./server/studio.js";
 import { handleAdmin, requireUploadToken, metadataHeader } from "./server/admin.js";
 import { handleMonetisation } from "./server/monetisation.js";
 import { handleDistribution } from "./server/distribution.js";
+import { handlePayouts } from "./server/payouts.js";
 
 function safeKey(key) {
   return key.startsWith("tracks/") && !key.includes("..") && !key.startsWith("/");
@@ -217,6 +218,8 @@ async function route(request, env, url) {
     return json({ error: "Le stockage audio n'est pas configuré." }, 503);
   }
 
+  const payoutsResponse = await handlePayouts(request, env, url);
+  if (payoutsResponse) return payoutsResponse;
   const distributionResponse = await handleDistribution(request, env, url);
   if (distributionResponse) return distributionResponse;
 

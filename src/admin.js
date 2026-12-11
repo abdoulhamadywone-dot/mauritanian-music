@@ -1,4 +1,4 @@
-import { renderAdsPanel, renderRevenuePanel, renderStatsPanel, renderSettingsPanel } from "./admin-monetisation.js";
+import { renderAdsPanel, renderRevenuePanel, renderPayoutsPanel, renderStatsPanel, renderSettingsPanel } from "./admin-monetisation.js";
 import { renderDistributionPanel } from "./admin-distribution.js";
 
 // Catalogue administration page, mounted inside the main app shell.
@@ -21,6 +21,7 @@ const TABS = [
   ["distribution", "Distribution"],
   ["ads", "Publicités"],
   ["revenue", "Revenus"],
+  ["payouts", "Paiements"],
   ["stats", "Écoutes"],
   ["settings", "Réglages"]
 ];
@@ -127,6 +128,7 @@ function renderPanel() {
   const ctx = { api, escapeHtml, tracks, token: () => token, lock };
   if (tab === "ads") renderAdsPanel(host, ctx);
   else if (tab === "revenue") renderRevenuePanel(host, ctx);
+  else if (tab === "payouts") renderPayoutsPanel(host, ctx);
   else if (tab === "stats") renderStatsPanel(host, ctx);
   else if (tab === "settings") renderSettingsPanel(host, ctx);
   else if (tab === "distribution") renderDistributionPanel(host, ctx);

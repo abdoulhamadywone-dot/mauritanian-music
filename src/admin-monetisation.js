@@ -4,7 +4,7 @@
 const money = value => `${new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 }).format(value || 0)} MRU`;
 const count = value => new Intl.NumberFormat("fr-FR").format(value || 0);
 const currentMonth = () => new Date().toISOString().slice(0, 7);
-const PAYOUT_METHODS = ["Bankily", "Masrvi", "Sedad", "Virement", "Espèces", "Autre"];
+const PAYOUT_METHODS = ["Bankily", "Masrvi", "Sedad", "Click", "BIMBANK", "Virement", "Espèces", "Autre"];
 const STATUS_LABELS = { active: "En diffusion", paused: "En pause", ended: "Terminée" };
 
 function status(host, message, kind = "") {
@@ -302,6 +302,110 @@ export async function renderRevenuePanel(host, ctx, month = currentMonth()) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ artistKey: row.artistKey, artistName: row.artistName || "Artiste", month: report.month, amountMru: Number(values.amount), method: values.method, reference: values.reference })
+      });
+      payingKey = "";
+      status(host, `Paiement à ${row.artistName} enregistré.`, "success");
+      await load();
+    } catch (error) {
+      status(host, error.message, "error");
+    }
+  });
+  await load();
+}
+
+// ---------- payouts to artists ----------
+
+export async function renderPayoutsPanel(host, ctx) {
+  const { escapeHtml, api } = ctx;
+  host.innerHTML = `<section class="mm-admin-card">
+    <div class="mm-admin-library-head">
+      <h2>Paiements aux artistes</h2>
+      <div class="mm-admin-actions"><button class="mm-secondary" type="button" data-export disabled>Exporter la liste (CSV)</button></div>
+    </div>
+    <p class="mm-admin-status" data-status role="status"></p>
+    <div data-due><p class="mm-admin-empty">Chargement…</p></div>
+  </section>`;
+  const target = host.querySelector("[data-due]");
+  let due = null;
+  let payingKey = "";
+
+  const methodLabel = row => row.payoutMethod ? `${row.payoutMethod.providerLabel} ${row.payoutMethod.phone}` : "";
+
+  function draw() {
+    const payable = due.artists.filter(row => row.payable);
+    const carried = due.artists.filter(row => !row.payable);
+    const card = row => `<div class="mm-due-row ${row.payable ? "" : "carried"}">
+        <div class="mm-due-main">
+          <strong>${escapeHtml(row.artistName || "Artiste")}</strong>
+          ${row.payoutMethod
+            ? `<span class="mm-due-method">${escapeHtml(row.payoutMethod.providerLabel)} · <b>${escapeHtml(row.payoutMethod.phone)}</b> · ${escapeHtml(row.payoutMethod.holderName)}</span>`
+            : `<span class="mm-due-missing">${row.artistKey.startsWith("artist:") ? "Aucun moyen de paiement renseigné dans le Studio" : "Artiste ajouté par l’admin : à payer hors Studio"}</span>`}
+          <small>Gagné ${money(row.earnedMru)} · déjà payé ${money(row.paidMru)}${row.lastPaidAt ? ` (dernier paiement le ${escapeHtml(String(row.lastPaidAt).slice(0, 10))})` : ""}</small>
+        </div>
+        <b class="mm-due-amount">${money(row.balanceMru)}</b>
+        ${row.payable ? `<button class="mm-primary" type="button" data-pay="${escapeHtml(row.artistKey)}">Marquer payé</button>` : "<span class=\"mm-admin-hint\">Reporté</span>"}
+      </div>
+      ${payingKey === row.artistKey ? `<form class="mm-payout-form" data-payout-form="${escapeHtml(row.artistKey)}">
+        <p class="mm-admin-hint">Envoie d’abord ${money(row.balanceMru)}${row.payoutMethod ? ` sur ${escapeHtml(row.payoutMethod.providerLabel)} ${escapeHtml(row.payoutMethod.phone)} et vérifie que le nom affiché est « ${escapeHtml(row.payoutMethod.holderName)} »` : ""}, puis enregistre la référence de la transaction.</p>
+        <label class="mm-field">Montant envoyé (MRU)<input name="amount" type="number" min="0.01" step="0.01" max="${row.balanceMru}" required value="${row.balanceMru}" /></label>
+        <label class="mm-field">Moyen<input name="method" maxlength="40" required value="${escapeHtml(methodLabel(row) || "Bankily")}" /></label>
+        <label class="mm-field">Référence de la transaction<input name="reference" maxlength="120" required placeholder="Exemple : TX123456" /></label>
+        <div class="mm-admin-actions"><button class="mm-primary" type="submit">Enregistrer le paiement</button><button class="mm-secondary" type="button" data-pay-cancel>Annuler</button></div>
+      </form>` : ""}`;
+    target.innerHTML = `<div class="mm-admin-stats mm-revenue-stats">
+        <article><span>À payer maintenant</span><strong>${money(due.totals.payableMru)}</strong></article>
+        <article><span>Artistes à payer</span><strong>${count(payable.length)}</strong></article>
+        <article><span>Reporté (sous ${money(due.payoutMinimumMru)})</span><strong>${money(due.totals.carriedOverMru)}</strong></article>
+      </div>
+      <p class="mm-admin-hint">Soldes arrêtés à la fin de ${escapeHtml(due.closedMonth)} : le mois en cours n’est pas encore payable. Ne paie que l’argent déjà encaissé auprès des annonceurs. L’artiste reçoit un e-mail et voit le paiement dans son Studio.</p>
+      <h3 class="mm-admin-subtitle">À payer</h3>
+      ${payable.length ? `<div class="mm-due-list">${payable.map(card).join("")}</div>` : '<p class="mm-admin-empty">Personne à payer pour l’instant.</p>'}
+      ${carried.length ? `<h3 class="mm-admin-subtitle">Reporté au mois prochain</h3><div class="mm-due-list">${carried.map(card).join("")}</div>` : ""}`;
+    host.querySelector("[data-export]").disabled = !payable.length;
+  }
+
+  async function load() {
+    try {
+      due = await api("/api/admin/payouts/due");
+      draw();
+    } catch (error) {
+      target.innerHTML = `<p class="mm-admin-empty">${escapeHtml(error.message)}</p>`;
+    }
+  }
+
+  function exportCsv() {
+    const header = ["Artiste", "Opérateur", "Numéro", "Titulaire", "Montant (MRU)"];
+    const lines = due.artists.filter(row => row.payable).map(row => [row.artistName, row.payoutMethod?.providerLabel || "", row.payoutMethod?.phone || "", row.payoutMethod?.holderName || "", row.balanceMru]);
+    const csv = [header, ...lines].map(line => line.map(value => {
+      let cell = String(value ?? "");
+      if (/^[=+\-@]/.test(cell)) cell = `'${cell}`; // neutralise spreadsheet formulas
+      return `"${cell.replace(/"/g, '""')}"`;
+    }).join(";")).join("\r\n");
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }));
+    link.download = `paiements-artistes-${due.closedMonth}.csv`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
+
+  host.addEventListener("click", event => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    if (button.matches("[data-export]")) exportCsv();
+    else if (button.dataset.pay) { payingKey = button.dataset.pay; draw(); }
+    else if (button.matches("[data-pay-cancel]")) { payingKey = ""; draw(); }
+  });
+  host.addEventListener("submit", async event => {
+    const form = event.target.closest("[data-payout-form]");
+    if (!form) return;
+    event.preventDefault();
+    const row = due.artists.find(item => item.artistKey === form.dataset.payoutForm);
+    const values = Object.fromEntries(new FormData(form));
+    try {
+      await api("/api/admin/payouts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ artistKey: row.artistKey, artistName: row.artistName || "Artiste", month: due.closedMonth, amountMru: Number(values.amount), method: values.method, reference: values.reference })
       });
       payingKey = "";
       status(host, `Paiement à ${row.artistName} enregistré.`, "success");

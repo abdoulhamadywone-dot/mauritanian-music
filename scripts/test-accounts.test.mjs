@@ -1000,3 +1000,82 @@ test("distribution: rejection needs a reason and pending requests can be cancell
   assert.equal((await putCover(env, owner.cookie, release.id, fakePng(3000, 3000))).status, 200);
   assert.equal((await call(env, `${base}/distribution`, { method: "POST", cookie: owner.cookie, body })).status, 201);
 });
+
+// ---------- artist payouts ----------
+
+test("payouts: owner sets the mobile money account, admin pays the closed-month balance", async () => {
+  const env = makeEnv();
+  const owner = await createVerifiedUser(env, "paie@example.mr", "Owner");
+  const editor = await createVerifiedUser(env, "paie-editor@example.mr", "Editor");
+  const stranger = await createVerifiedUser(env, "paie-stranger@example.mr", "Stranger");
+  const artist = await createArtist(env, owner.cookie, "Dimi Paie Test");
+  await call(env, `/api/studio/artists/${artist.id}/invitations`, { method: "POST", cookie: owner.cookie, body: { email: editor.email } });
+  await call(env, "/api/studio/invitations/accept", { method: "POST", cookie: editor.cookie, body: { token: lastTokenFor(editor.email, "invitation") } });
+  const path = `/api/studio/artists/${artist.id}/payout-method`;
+
+  let state = await call(env, path, { origin: null, cookie: owner.cookie });
+  assert.equal(state.status, 200);
+  assert.equal(state.data.method, null);
+  assert.equal(state.data.canEdit, true);
+  assert.equal((await call(env, path, { origin: null, cookie: stranger.cookie })).status, 404);
+  assert.equal((await call(env, path, { method: "PUT", cookie: editor.cookie, body: { provider: "bankily", phone: "22123456", holderName: "Editor" } })).status, 403, "editors cannot redirect payments");
+  assert.equal((await call(env, path, { method: "PUT", cookie: owner.cookie, origin: "https://evil.example", body: { provider: "bankily", phone: "22123456", holderName: "Dimi" } })).status, 403);
+  assert.equal((await call(env, path, { method: "PUT", cookie: owner.cookie, body: { provider: "paypal", phone: "22123456", holderName: "Dimi" } })).status, 400);
+  assert.equal((await call(env, path, { method: "PUT", cookie: owner.cookie, body: { provider: "bankily", phone: "5212345", holderName: "Dimi" } })).status, 400);
+
+  const before = outbox.length;
+  state = await call(env, path, { method: "PUT", cookie: owner.cookie, body: { provider: "bankily", phone: "+222 22 12 34 56", holderName: "Dimi Mint Abba" } });
+  assert.equal(state.status, 200);
+  assert.deepEqual([state.data.method.provider, state.data.method.phone, state.data.method.holderName], ["bankily", "22123456", "Dimi Mint Abba"]);
+  assert.ok(outbox.slice(before).some(message => message.to[0] === owner.email && message.subject.includes("Moyen de paiement modifié")), "owners are told by email");
+  assert.ok(!outbox.slice(before).some(message => message.text.includes("22123456")), "the full number is never emailed");
+  const editorView = await call(env, path, { origin: null, cookie: editor.cookie });
+  assert.equal(editorView.data.canEdit, false);
+  assert.equal(editorView.data.method.phone, "22 •• •• 56");
+  assert.equal(editorView.data.method.holderName, "");
+
+  // 400 MRU of ads last month and 300 MRU this month on the artist's tracks (60 % share).
+  const db = env.DB.raw;
+  const now = new Date();
+  const thisMonth = now.toISOString().slice(0, 7);
+  const lastMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)).toISOString().slice(0, 7);
+  db.prepare("INSERT INTO ad_campaigns (id, advertiser, title, kind, media_key, media_type, price_mru, target_impressions) VALUES (?, ?, ?, 'audio', ?, 'audio/mpeg', 1000, 1000)")
+    .run("11111111-1111-1111-1111-111111111111", "Banque", "Pub", "ads/11111111-1111-1111-1111-111111111111.mp3");
+  const impressions = db.prepare("INSERT INTO ad_impressions_daily (day, campaign_id, r2_key, artist_key, artist_name, impressions) VALUES (?, '11111111-1111-1111-1111-111111111111', 'tracks/x.mp3', ?, 'Dimi Paie Test', ?)");
+  impressions.run(`${lastMonth}-10`, `artist:${artist.id}`, 1000);
+  impressions.run(`${thisMonth}-01`, `artist:${artist.id}`, 500);
+
+  const admin = { origin: null, cookie: stranger.cookie, headers: { Authorization: "Bearer admin-token" } };
+  assert.equal((await call(env, "/api/admin/payouts/due", { origin: null, cookie: owner.cookie })).status, 401);
+  let due = await call(env, "/api/admin/payouts/due", admin);
+  assert.equal(due.status, 200);
+  assert.equal(due.data.closedMonth, lastMonth);
+  let row = due.data.artists.find(item => item.artistKey === `artist:${artist.id}`);
+  assert.equal(row.balanceMru, 600, "only the closed month counts: 60 % of 1000 MRU");
+  assert.equal(row.payable, true);
+  assert.equal(row.payoutMethod.phone, "22123456");
+
+  const sent = outbox.length;
+  const paid = await call(env, "/api/admin/payouts", { ...admin, method: "POST", body: { artistKey: row.artistKey, artistName: row.artistName, month: lastMonth, amountMru: 600, method: "Bankily 22123456", reference: "TX-42" } });
+  assert.equal(paid.status, 201);
+  assert.ok(outbox.slice(sent).some(message => message.to[0] === owner.email && message.subject.includes("600 MRU")), "the artist is told about the payment");
+  due = await call(env, "/api/admin/payouts/due", admin);
+  assert.equal(due.data.artists.find(item => item.artistKey === row.artistKey), undefined, "nothing left to pay for closed months");
+
+  const earnings = await call(env, `/api/studio/artists/${artist.id}/earnings`, { origin: null, cookie: editor.cookie });
+  assert.equal(earnings.data.balanceMru, 300, "the running month stays on the balance");
+  assert.equal(earnings.data.payouts[0].reference, "TX-42");
+
+  // Below the minimum, the balance is carried over.
+  impressions.run(`${lastMonth}-11`, `artist:${artist.id}`, 100);
+  due = await call(env, "/api/admin/payouts/due", admin);
+  row = due.data.artists.find(item => item.artistKey === `artist:${artist.id}`);
+  assert.equal(row.balanceMru, 60);
+  assert.equal(row.payable, false);
+  assert.equal(due.data.totals.carriedOverMru, 60);
+
+  state = await call(env, path, { method: "DELETE", cookie: owner.cookie });
+  assert.equal(state.data.method, null);
+  // The owner can remove the account; nothing is left in the database.
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM artist_payout_methods").get().n, 0);
+});
