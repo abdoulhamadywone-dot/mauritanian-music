@@ -10,7 +10,10 @@
   "vars": {
     "ACCOUNTS_ENABLED": "true",
     "APP_ORIGIN": "https://mrmusify.com",
-    "EMAIL_FROM": "MrMusify <compte@mrmusify.com>"
+    "EMAIL_FROM": "MrMusify <compte@mrmusify.com>",
+    // Public OAuth client ID ("Application Web"). The secret is the Worker
+    // secret GOOGLE_CLIENT_SECRET, set in the Cloudflare dashboard.
+    "GOOGLE_CLIENT_ID": "790214783810-9fukkdjhenrm1qn30gr0orl72r7nlq6n.apps.googleusercontent.com"
   },
   // Custom domains: Cloudflare creates the DNS records and certificates.
   // The workers.dev address keeps working.
