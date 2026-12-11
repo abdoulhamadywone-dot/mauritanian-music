@@ -200,13 +200,21 @@ async function logout(request, env) {
   return json({ ok: true }, 200, { "Set-Cookie": clearSessionCookie() });
 }
 
+// Lets the app show the payments page to treasurers; the treasury routes
+// check the role again on every call.
+async function isTreasurer(env, userId) {
+  const row = await env.DB.prepare("SELECT 1 AS ok FROM platform_roles WHERE user_id = ? AND role = 'treasurer'")
+    .bind(userId).first().catch(() => null);
+  return Boolean(row);
+}
+
 async function session(request, env) {
   const current = await getSession(request, env);
   return json({
     accountsEnabled: accountsEnabled(env),
     registrationOpen: registrationOpen(env),
     providers: accountsEnabled(env) ? oauthProviders(env) : [],
-    user: current ? publicUser(current.user) : null
+    user: current ? { ...publicUser(current.user), isTreasurer: await isTreasurer(env, current.user.id) } : null
   });
 }
 

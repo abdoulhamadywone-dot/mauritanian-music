@@ -1104,6 +1104,10 @@ test("treasurer: pays artists with their own account, within the balance; monthl
   const granted = await call(env, "/api/admin/treasurers", { ...admin, method: "POST", body: { email: "Tresorier@example.mr" } });
   assert.equal(granted.status, 200);
   assert.equal(granted.data.treasurers[0].email, treasurer.email);
+  const treasurerSession = await call(env, "/api/auth/session", { origin: null, cookie: treasurer.cookie });
+  assert.equal(treasurerSession.data.user.isTreasurer, true, "the session tells the app to show the payments page");
+  assert.equal(treasurerSession.data.user.isPlatformAdmin, false);
+  assert.equal((await call(env, "/api/auth/session", { origin: null, cookie: someone.cookie })).data.user.isTreasurer, false);
   assert.equal((await call(env, "/api/admin/treasurers", { origin: null, cookie: treasurer.cookie, method: "POST", body: { email: someone.email } })).status, 401, "a treasurer cannot name other treasurers");
 
   const due = await call(env, "/api/treasury/payouts/due", { origin: null, cookie: treasurer.cookie });
@@ -1140,5 +1144,6 @@ test("treasurer: pays artists with their own account, within the balance; monthl
 
   // Removing the role closes the treasury again.
   await call(env, `/api/admin/treasurers/${treasurer.id}`, { ...admin, method: "DELETE" });
+  assert.equal((await call(env, "/api/auth/session", { origin: null, cookie: treasurer.cookie })).data.user.isTreasurer, false);
   assert.equal((await call(env, "/api/treasury/payouts/due", { origin: null, cookie: treasurer.cookie })).status, 403);
 });
