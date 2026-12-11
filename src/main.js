@@ -326,7 +326,7 @@ function renderHome() {
     ${renderNav()}
     <main class="mm-main mm-page-${escapeHtml(state.page)}">
       <header class="mm-topbar">
-        <div class="mm-history"><button aria-label="Retour" onclick="history.back()">‹</button><button aria-label="Avancer" onclick="history.forward()">›</button></div>
+        <div class="mm-history"><button aria-label="Retour" data-history="back">‹</button><button aria-label="Avancer" data-history="forward">›</button></div>
         <label class="mm-search"><span>⌕</span><input id="mm-search-input" type="search" placeholder="Que veux-tu écouter ?" value="${escapeHtml(state.query)}"></label>
         <button class="mm-admin-pill" data-page="studio">Studio Artiste ↗</button>
         ${canSeeAdmin() ? `<button class="mm-admin-mobile ${state.page === "admin" ? "active" : ""}" data-page="admin" aria-label="${treasurerOnly() ? "Paiements" : "Administration"}">${treasurerOnly() ? "Paiements" : "Admin"}</button>` : ""}
@@ -426,6 +426,9 @@ function renderPlayer() {
 }
 function bindHomeEvents() {
   document.querySelectorAll("[data-page]").forEach(button => button.addEventListener("click", () => setPage(button.dataset.page)));
+  document.querySelectorAll("[data-history]").forEach(button => button.addEventListener("click", () => {
+    if (button.dataset.history === "back") history.back(); else history.forward();
+  }));
   document.querySelectorAll("[data-playlist]").forEach(button => button.addEventListener("click", () => {
     state.selectedPlaylistId = button.dataset.playlist;
     state.page = "playlist";

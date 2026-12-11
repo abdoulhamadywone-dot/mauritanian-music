@@ -82,6 +82,30 @@ test("health reports R2 and D1 configuration without exposing secrets", async ()
   });
 });
 
+test("API responses carry security headers, errors included", async () => {
+  const env = makeEnv();
+  env.DB = { prepare: () => ({ first: async () => ({ ok: 1 }) }) };
+  for (const path of ["/api/health", "/api/route-inexistante"]) {
+    const response = await call(env, path);
+    assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff", path);
+    assert.equal(response.headers.get("X-Frame-Options"), "DENY", path);
+    assert.match(response.headers.get("Strict-Transport-Security"), /max-age=31536000/, path);
+    assert.match(response.headers.get("Content-Security-Policy"), /frame-ancestors 'none'/, path);
+  }
+});
+
+test("the static site sends its security headers and needs no inline script", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const headers = await readFile(new URL("../public/_headers", import.meta.url), "utf8");
+  assert.match(headers, /^\/\*$/m);
+  assert.match(headers, /Content-Security-Policy: .*script-src 'self';.*frame-ancestors 'none'/);
+  assert.match(headers, /Strict-Transport-Security: max-age=31536000/);
+  for (const file of ["main.js", "studio.js", "admin.js", "admin-monetisation.js", "admin-distribution.js"]) {
+    const source = await readFile(new URL(`../src/${file}`, import.meta.url), "utf8");
+    assert.doesNotMatch(source, /\son[a-z]+="/, `${file} must not use inline event handlers (blocked by the CSP)`);
+  }
+});
+
 test("health remains available when D1 is absent or unreachable", async () => {
   const env = makeEnv();
   env.DB = { prepare: () => ({ first: async () => { throw new Error("offline"); } }) };

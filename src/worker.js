@@ -240,6 +240,24 @@ async function route(request, env, url) {
   return json({ error: "Route API introuvable." }, 404);
 }
 
+// Applied to API responses; public/_headers sets the same ones (plus the
+// page's Content-Security-Policy) on the app and its static files.
+const API_SECURITY_HEADERS = {
+  "Strict-Transport-Security": "max-age=31536000",
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+  "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'"
+};
+
+function withSecurityHeaders(response) {
+  const secured = new Response(response.body, response);
+  for (const [name, value] of Object.entries(API_SECURITY_HEADERS)) {
+    if (!secured.headers.has(name)) secured.headers.set(name, value);
+  }
+  return secured;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -251,9 +269,9 @@ export default {
       return env.ASSETS.fetch(request);
     }
     try {
-      return await route(request, env, url);
+      return withSecurityHeaders(await route(request, env, url));
     } catch (error) {
-      return errorResponse(error);
+      return withSecurityHeaders(errorResponse(error));
     }
   },
 
