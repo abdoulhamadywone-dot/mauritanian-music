@@ -1,6 +1,7 @@
 import "./style.css";
 import { mountStudio, consumeAccountLinks, studioAccountsEnabled, studioSession } from "./studio.js";
 import { mountAdmin, refreshAdmin } from "./admin.js";
+import { PREFERENCES_EVENT, filterByPreferences, preferencesFields, checkedCategories, savePreferences } from "./preferences.js";
 import { loadMonetisationConfig, createListenTracker, nextAudioAd, fetchBanner, reportAdImpression, reportAdClick } from "./monetisation.js";
 
 const state = {
@@ -16,6 +17,9 @@ const state = {
   albumName: "",
   studioArtistName: "",
   selectedPlaylistId: "",
+  // The whole catalogue, and the part the member wants to see (tracks):
+  // every page, search, artist list and the autoplay queue use `tracks`.
+  allTracks: [],
   tracks: [],
   catalogueError: false,
   currentTrack: null,
@@ -405,7 +409,7 @@ function renderHome() {
   if (adminSlot && preservedAdmin) adminSlot.replaceWith(preservedAdmin);
   else if (adminSlot) mountAdmin(adminSlot, {
     treasurerOnly: treasurerOnly(),
-    getTracks: () => state.tracks,
+    getTracks: () => state.allTracks,
     onPlay: key => playTrack(key),
     onCatalogueChange: () => { loadTracks().then(() => { renderHome(); refreshAdmin(); }); }
   });
@@ -780,9 +784,57 @@ async function fetchAllTracks() {
   }
   throw new Error("Le catalogue dépasse la limite de pages autorisée.");
 }
+function hiddenCategories() {
+  return state.viewer?.user?.hiddenCategories || [];
+}
+function applyPreferences() {
+  state.tracks = filterByPreferences(state.allTracks, hiddenCategories());
+  state.queue = filterByPreferences(state.queue || [], hiddenCategories());
+}
+window.addEventListener(PREFERENCES_EVENT, event => {
+  if (!state.viewer?.user) return;
+  state.viewer.user = { ...state.viewer.user, hiddenCategories: event.detail || [], preferencesSet: true };
+  applyPreferences();
+  renderHome();
+});
+// First visit after sign-up: ask once what the member does not want to see.
+function askPreferences() {
+  if (!state.viewer?.accountsEnabled || !state.viewer.user || state.viewer.user.preferencesSet) return;
+  const dialog = document.createElement("div");
+  dialog.className = "mm-pref-dialog";
+  dialog.innerHTML = `<form class="mm-pref-card" role="dialog" aria-modal="true" aria-labelledby="mm-pref-title">
+    <p class="mm-kicker">BIENVENUE SUR MRMUSIFY</p>
+    <h2 id="mm-pref-title">Que veux-tu écouter ?</h2>
+    <p>MrMusify réunit la musique, le slam, les podcasts, l’humour et le contenu religieux de Mauritanie. Masque ce que tu ne veux pas voir.</p>
+    ${preferencesFields([])}
+    <p class="mm-pref-error" role="alert" hidden></p>
+    <div class="mm-pref-actions">
+      <button class="mm-pref-save" type="submit">Enregistrer</button>
+      <button class="mm-pref-all" type="button" data-pref-all>Tout voir</button>
+    </div>
+  </form>`;
+  document.body.append(dialog);
+  const form = dialog.querySelector("form");
+  const finish = async hidden => {
+    form.querySelectorAll("button").forEach(button => { button.disabled = true; });
+    try {
+      await savePreferences(hidden);
+      dialog.remove();
+    } catch (error) {
+      const message = form.querySelector(".mm-pref-error");
+      message.textContent = error.message;
+      message.hidden = false;
+      form.querySelectorAll("button").forEach(button => { button.disabled = false; });
+    }
+  };
+  form.addEventListener("submit", event => { event.preventDefault(); finish(checkedCategories(form)); });
+  form.querySelector("[data-pref-all]").addEventListener("click", () => finish([]));
+  form.querySelector("input")?.focus();
+}
 async function loadTracks() {
   try {
-    state.tracks = await fetchAllTracks();
+    state.allTracks = await fetchAllTracks();
+    applyPreferences();
     state.catalogueError = false;
   } catch (error) {
     state.catalogueError = true;
@@ -851,6 +903,7 @@ async function boot() {
     else history.replaceState(null, "", location.pathname + location.search);
   }
   if (linkPending) state.page = "studio";
+  askPreferences();
   loadMonetisationConfig();
   await loadTracks();
   if (state.page === "studio" || state.page === "admin") { renderHome(); refreshAdmin(); return; }

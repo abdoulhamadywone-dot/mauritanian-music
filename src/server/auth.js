@@ -8,6 +8,7 @@ import { hashPassword, verifyPassword, randomToken, hashToken, isWellFormedToken
 import { rateLimit } from "./ratelimit.js";
 import { emailConfigured, sendEmail, appOrigin } from "./email.js";
 import { googleStart, googleCallback, oauthProviders } from "./oauth.js";
+import { parseHidden, hiddenCategoriesValue } from "./categories.js";
 
 const SESSION_DAYS = 30;
 const SESSION_MS = SESSION_DAYS * 86400 * 1000;
@@ -55,7 +56,10 @@ function publicUser(user) {
     id: user.id,
     email: user.email,
     displayName: user.display_name,
-    isPlatformAdmin: user.is_platform_admin === 1
+    isPlatformAdmin: user.is_platform_admin === 1,
+    // What the member chose not to see ([] = everything) and whether they chose yet.
+    hiddenCategories: parseHidden(user.hidden_categories),
+    preferencesSet: user.content_preferences_set === 1
   };
 }
 
@@ -67,7 +71,7 @@ export async function getSession(request, env) {
   const tokenHash = await hashToken(token);
   const row = await env.DB.prepare(
     `SELECT s.id AS session_id, s.last_seen_at, u.id, u.email, u.display_name, u.status,
-            u.email_verified_at, u.is_platform_admin
+            u.email_verified_at, u.is_platform_admin, u.hidden_categories, u.content_preferences_set
        FROM user_sessions s JOIN users u ON u.id = s.user_id
       WHERE s.token_hash = ? AND s.revoked_at IS NULL AND s.expires_at > ?`
   ).bind(tokenHash, sqlNow()).first();
@@ -208,6 +212,17 @@ async function isTreasurer(env, userId) {
   return Boolean(row);
 }
 
+async function updatePreferences(request, env) {
+  assertSameOrigin(request, env);
+  const { user } = await requireUser(request, env);
+  await rateLimit(env, `preferences:user:${user.id}`, 60, 3600);
+  const body = await readJson(request, ["hiddenCategories"]);
+  const value = hiddenCategoriesValue(body.hiddenCategories);
+  await env.DB.prepare("UPDATE users SET hidden_categories = ?, content_preferences_set = 1, updated_at = ? WHERE id = ?")
+    .bind(value, sqlNow(), user.id).run();
+  return json({ ok: true, hiddenCategories: parseHidden(value), preferencesSet: true });
+}
+
 async function session(request, env) {
   const current = await getSession(request, env);
   return json({
@@ -325,6 +340,7 @@ const ROUTES = {
   "POST /api/auth/forgot-password": forgotPassword,
   "POST /api/auth/reset-password": resetPassword,
   "POST /api/auth/change-password": changePassword,
+  "PUT /api/auth/preferences": updatePreferences,
   "GET /api/auth/oauth/google/start": (request, env) => googleStart(request, env, { assertAccountsEnabled }),
   "GET /api/auth/oauth/google/callback": (request, env) => googleCallback(request, env, {
     assertAccountsEnabled, registrationOpen, normalizeEmail, audit, createSession

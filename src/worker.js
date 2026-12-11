@@ -7,6 +7,7 @@ import { handleMonetisation, runPayoutCycle } from "./server/monetisation.js";
 import { handleDistribution } from "./server/distribution.js";
 import { handlePayouts } from "./server/payouts.js";
 import { handleShare } from "./server/share.js";
+import { category, storedCategory } from "./server/categories.js";
 
 function safeKey(key) {
   return key.startsWith("tracks/") && !key.includes("..") && !key.startsWith("/");
@@ -39,7 +40,7 @@ async function publishedStudioTracks(env, keys) {
       const { results } = await env.DB.prepare(
         `SELECT t.r2_key, t.title, t.genre, t.language, t.track_number, t.explicit_content, t.duration_seconds,
                 ar.slug AS artist_slug,
-                al.title AS album, al.published_at, al.id AS release_id, al.cover_key,
+                al.title AS album, al.published_at, al.id AS release_id, al.cover_key, al.category,
                 ar.display_name, ar.city, ar.biography, ar.instagram_url, ar.youtube_url, ar.verified
            FROM tracks t
            JOIN albums al ON al.id = t.album_id
@@ -94,6 +95,8 @@ async function listTracks(url, env) {
         genre: row.genre || "Non classé",
         album: row.album || "",
         coverUrl: row.cover_key ? `/api/covers/${row.release_id}` : "",
+        category: storedCategory(row.category),
+        releaseId: row.release_id,
         language: row.language || "",
         artistCity: row.city || "",
         artistBio: row.biography || "",
@@ -116,6 +119,7 @@ async function listTracks(url, env) {
       artist: metadata.artist || "Artiste mauritanien",
       genre: metadata.genre || "Non classé",
       album: metadata.album || "",
+      category: storedCategory(metadata.category),
       language: metadata.language || "",
       artistCity: metadata.artistCity || "",
       artistBio: metadata.artistBio || "",
@@ -146,6 +150,7 @@ async function adminUpload(request, env) {
   const artistBio = metadataHeader(request, "X-Artist-Bio", 500);
   const artistInstagram = metadataHeader(request, "X-Artist-Instagram", 300);
   const artistYoutube = metadataHeader(request, "X-Artist-YouTube", 300);
+  const trackCategory = category(metadataHeader(request, "X-Track-Category", 20) || "music");
   if (!title || !artist) {
     return json({ error: "Le titre et le nom de l'artiste sont obligatoires." }, 400);
   }
@@ -157,7 +162,7 @@ async function adminUpload(request, env) {
   const key = `tracks/${crypto.randomUUID()}.${extensionFor(audio.contentType)}`;
   await env.MUSIC_STORE.put(key, request.body, {
     httpMetadata: { contentType: audio.contentType, cacheControl: "public, max-age=31536000, immutable" },
-    customMetadata: { title, artist, genre, album, language, artistCity, artistBio, artistInstagram, artistYoutube }
+    customMetadata: { title, artist, genre, album, language, category: trackCategory, artistCity, artistBio, artistInstagram, artistYoutube }
   });
   return json({ ok: true, key, url: audioUrl(key) }, 201);
 }

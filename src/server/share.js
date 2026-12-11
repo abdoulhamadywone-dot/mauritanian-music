@@ -6,6 +6,7 @@ import { json } from "./http.js";
 import { parseRange } from "./audio.js";
 import { serveCover } from "./distribution.js";
 import { ARTIST_LINKS } from "./studio.js";
+import { CATEGORIES, storedCategory } from "./categories.js";
 
 export const PREVIEW_SECONDS = 30;
 // The file name of a track in R2 ("tracks/<uuid>.<ext>").
@@ -61,6 +62,7 @@ export async function publicTrack(env, file, { publishedStudioTracks }) {
       genre: row.genre || "",
       language: row.language || "",
       releaseId: row.cover_key ? row.release_id : "",
+      category: storedCategory(row.category),
       durationSeconds: row.duration_seconds || null
     };
   }
@@ -73,6 +75,7 @@ export async function publicTrack(env, file, { publishedStudioTracks }) {
     genre: metadata.genre || "",
     language: metadata.language || "",
     releaseId: "",
+    category: storedCategory(metadata.category),
     durationSeconds: null
   };
 }
@@ -121,7 +124,7 @@ async function publicCover(env, releaseId) {
   return serveCover(env, release, "public, max-age=3600");
 }
 
-function page({ title, description, canonical, image, body, status = 200 }) {
+function page({ title, description, canonical, image, body, status = 200, type = "music.song" }) {
   const html = `<!doctype html>
 <html lang="fr">
 <head>
@@ -133,7 +136,7 @@ function page({ title, description, canonical, image, body, status = 200 }) {
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <meta name="theme-color" content="#000000">
 <meta property="og:site_name" content="MrMusify">
-<meta property="og:type" content="music.song">
+<meta property="og:type" content="${type}">
 <meta property="og:locale" content="fr_FR">
 <meta property="og:title" content="${escapeHtml(title)}">
 <meta property="og:description" content="${escapeHtml(description)}">
@@ -183,12 +186,13 @@ function trackPage(env, url, track) {
     : escapeHtml(track.artist);
   return page({
     title: `${track.title} — ${track.artist} | MrMusify`,
-    description: `Écoute « ${track.title} » de ${track.artist} sur MrMusify, la musique de Mauritanie.`,
+    description: `Écoute « ${track.title} » de ${track.artist} sur MrMusify, les voix et la musique de Mauritanie.`,
     canonical: `${base}/t/${track.file}`,
     image: cover,
+    type: track.category === "music" ? "music.song" : "website",
     body: `<section class="share-card">
   ${track.releaseId ? `<img class="share-cover" src="/api/public/cover/${escapeHtml(track.releaseId)}" alt="">` : `<div class="share-cover share-cover-empty" aria-hidden="true">♫</div>`}
-  <p class="share-kicker">MORCEAU</p>
+  <p class="share-kicker">${escapeHtml(CATEGORIES[track.category].toUpperCase())}</p>
   <h1>${escapeHtml(track.title)}</h1>
   <p class="share-artist">${artistLine}</p>
   ${details ? `<p class="share-meta">${details}</p>` : ""}
