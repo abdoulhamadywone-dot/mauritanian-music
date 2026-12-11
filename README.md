@@ -1,8 +1,8 @@
-# Mauritanian Music
+# MrMusify
 
 **La plateforme de découverte et d'écoute de la musique mauritanienne.**
 
-Mauritanian Music est une plateforme de streaming pensée pour mettre en avant les artistes, les langues et les scènes musicales de Mauritanie. Son interface reprend les repères familiers des grandes plateformes musicales tout en donnant une place centrale aux artistes locaux.
+MrMusify est une plateforme de streaming pensée pour mettre en avant les artistes, les langues et les scènes musicales de Mauritanie. Son interface reprend les repères familiers des grandes plateformes musicales tout en donnant une place centrale aux artistes locaux.
 
 ## Fonctionnalités disponibles
 

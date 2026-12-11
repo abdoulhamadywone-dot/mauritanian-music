@@ -114,7 +114,7 @@ function makeEnv(overrides = {}) {
     UPLOAD_TOKEN: "admin-token",
     ACCOUNTS_ENABLED: "true",
     RESEND_API_KEY: "test-resend-key",
-    EMAIL_FROM: "Mauritanian Music <compte@music.example>",
+    EMAIL_FROM: "MrMusify <compte@music.example>",
     APP_ORIGIN: ORIGIN,
     ...overrides
   };

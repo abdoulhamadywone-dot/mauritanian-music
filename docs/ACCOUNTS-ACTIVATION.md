@@ -22,7 +22,7 @@ Les e-mails servent à confirmer les adresses, réinitialiser les mots de passe 
    npx wrangler secret put RESEND_API_KEY
    ```
 3. Dans le tableau de bord Cloudflare → Workers → `mauritanian-music` → **Settings** → **Variables**, ajoute deux variables en texte :
-   - `EMAIL_FROM` : par exemple `Mauritanian Music <compte@ton-domaine>` (adresse du domaine vérifié) ;
+   - `EMAIL_FROM` : par exemple `MrMusify <compte@ton-domaine>` (adresse du domaine vérifié) ;
    - `APP_ORIGIN` : l'adresse publique du site en `https://`, sans barre finale.
 
    `keep_vars` est activé dans `wrangler.jsonc`, donc les prochains déploiements ne les effaceront pas.

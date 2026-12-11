@@ -1,4 +1,4 @@
-# Cloudflare D1 — Mauritanian Music
+# Cloudflare D1 — MrMusify
 
 This repository contains four ordered D1 migrations: catalogue/community (0001), identity/artist ownership (0002), artist studio/releases (0003), and account activation support (0004: rate limits, platform-administrator flag, invitation revocation, studio audio size and type).
 
@@ -16,7 +16,7 @@ The schema is a data foundation, not an authentication system. Do not expose wri
 
 ## Activation checklist
 
-1. Create a Cloudflare D1 database for the Mauritanian Music Worker.
+1. Create a Cloudflare D1 database for the MrMusify Worker.
 2. Bind it in the Worker configuration using the binding name `DB` and the database ID supplied by Cloudflare.
 3. Apply migrations in numerical order: `0001_catalogue_and_community.sql`, `0002_identity_and_artist_ownership.sql`, `0003_artist_studio_and_releases.sql`, then `0004_accounts_activation.sql`.
 4. Add server routes that use prepared statements and validate every input.

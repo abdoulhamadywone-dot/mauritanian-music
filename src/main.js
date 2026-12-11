@@ -105,7 +105,7 @@ function setPage(page) {
 function renderNav() {
   return `<aside class="mm-sidebar">
     <div class="mm-side-panel mm-side-top">
-    <a class="mm-logo" href="#" data-page="accueil"><span class="mm-logo-mark">M</span><span>MAURITANIAN<br><b>MUSIC</b></span></a>
+    <a class="mm-logo" href="#" data-page="accueil"><span class="mm-logo-mark">M</span><span>MR<br><b>MUSIFY</b></span></a>
     <nav class="mm-primary-nav" aria-label="Navigation principale">
       <button class="${state.page === "accueil" ? "active" : ""}" aria-current="${state.page === "accueil" ? "page" : "false"}" data-page="accueil"><span>⌂</span> Accueil</button>
       <button class="${state.page === "explorer" ? "active" : ""}" aria-current="${state.page === "explorer" ? "page" : "false"}" data-page="explorer"><span>⌕</span> Explorer</button>
@@ -243,7 +243,7 @@ function renderHome() {
   const languages = ["Toutes", ...new Set(all.map(t => t.language).filter(Boolean))];
   const artistGroups = artistNames.map(name => ({ name, count: all.filter(t => (t.artist || "Artiste mauritanien").trim() === name).length }));
   const studioPanel = `<section class="mm-studio-panel">
-    <div class="mm-studio-heading"><div><p class="mm-kicker">ESPACE CRÉATEUR · MAURITANIE</p><h1>Studio <em>Artiste.</em></h1><p>Un aperçu de ton catalogue et de ta présence sur Mauritanian Music.</p></div><span class="mm-studio-mark">♫</span></div>
+    <div class="mm-studio-heading"><div><p class="mm-kicker">ESPACE CRÉATEUR · MAURITANIE</p><h1>Studio <em>Artiste.</em></h1><p>Un aperçu de ton catalogue et de ta présence sur MrMusify.</p></div><span class="mm-studio-mark">♫</span></div>
     <div class="mm-studio-account-note"><span>◉</span><div><strong>Mode aperçu — consultation uniquement</strong><p>La connexion artiste et les outils de modification seront activés après la mise en place des comptes sécurisés.</p></div></div>
     <label class="mm-studio-select-label">Artiste du catalogue<select id="mm-studio-artist" ${artistNames.length ? "" : "disabled"}>${artistNames.map(name => `<option value="${escapeHtml(name)}" ${name === state.studioArtistName ? "selected" : ""}>${escapeHtml(name)}</option>`).join("")}</select></label>
     ${state.studioArtistName ? `<div class="mm-studio-stats">
@@ -329,7 +329,7 @@ function renderHome() {
         </div>
       </section>` : ""}
       ${state.page === "accueil" && !state.query ? `<section class="mm-welcome">
-        <div><p class="mm-kicker">BIENVENUE SUR MAURITANIAN MUSIC</p>
+        <div><p class="mm-kicker">BIENVENUE SUR MRMUSIFY</p>
           <h1>La bande-son<br>de <em>notre pays.</em></h1>
           <p>Les artistes, les langues et les rythmes de Mauritanie réunis au même endroit.</p>
           <button class="mm-gold-button" data-page="explorer">Découvrir la musique <span>→</span></button>
@@ -371,7 +371,7 @@ function renderHome() {
           ${state.page === "playlist" ? `<button class="mm-add-playlist mm-remove-playlist" data-remove-playlist="${escapeHtml(trackId(track))}" aria-label="Retirer de cette playlist">−</button>` : `<button class="mm-add-playlist" data-add-playlist="${escapeHtml(trackId(track))}" aria-label="Ajouter à une playlist">＋</button>`}
         </div>`).join("")}</div>` : emptyCatalogueMarkup}
       </section>`}
-      <footer class="mm-footer"><span>MAURITANIAN MUSIC</span><span>Une scène. Plusieurs langues. Une identité musicale.</span><span>© 2026</span></footer>
+      <footer class="mm-footer"><span>MRMUSIFY</span><span>Une scène. Plusieurs langues. Une identité musicale.</span><span>© 2026</span></footer>
     </main>
     ${renderPlayer()}
   </div>`;
@@ -630,7 +630,7 @@ async function shareTrack(id) {
   url.hash = "";
   url.search = "";
   url.searchParams.set("track", String(trackId(track)));
-  const shareData = { title: `${track.title} — ${track.artist || "Mauritanian Music"}`, text: `Écoute ${track.title} sur Mauritanian Music.`, url: url.toString() };
+  const shareData = { title: `${track.title} — ${track.artist || "MrMusify"}`, text: `Écoute ${track.title} sur MrMusify.`, url: url.toString() };
   try {
     if (navigator.share) {
       await navigator.share(shareData);

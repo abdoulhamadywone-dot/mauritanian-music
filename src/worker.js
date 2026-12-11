@@ -190,7 +190,7 @@ async function health(env) {
   }
   return json({
     ok: true,
-    service: "Mauritanian Music",
+    service: "MrMusify",
     r2Configured: Boolean(env.MUSIC_STORE),
     d1Configured: Boolean(env.DB),
     d1Connected,
@@ -229,6 +229,10 @@ async function route(request, env, url) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.hostname.startsWith("www.") && (request.method === "GET" || request.method === "HEAD")) {
+      url.hostname = url.hostname.slice(4);
+      return Response.redirect(url.toString(), 301);
+    }
     if (!url.pathname.startsWith("/api/")) {
       return env.ASSETS.fetch(request);
     }

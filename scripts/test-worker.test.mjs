@@ -73,7 +73,7 @@ test("health reports R2 and D1 configuration without exposing secrets", async ()
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), {
     ok: true,
-    service: "Mauritanian Music",
+    service: "MrMusify",
     r2Configured: true,
     d1Configured: true,
     d1Connected: true,
@@ -351,4 +351,10 @@ test("admin cannot touch studio tracks or keys outside the catalogue", async () 
   assert.ok(env.MUSIC_STORE.objects.has("tracks/s.mp3"));
   const outside = await call(env, "/api/admin/tracks?key=" + encodeURIComponent("../secret"), { method: "DELETE", headers: ADMIN });
   assert.equal(outside.status, 404);
+});
+
+test("www requests are redirected to the bare domain", async () => {
+  const response = await worker.fetch(new Request("https://www.mrmusify.com/explorer?q=1"), { ASSETS: { fetch: () => new Response("x") } });
+  assert.equal(response.status, 301);
+  assert.equal(response.headers.get("Location"), "https://mrmusify.com/explorer?q=1");
 });

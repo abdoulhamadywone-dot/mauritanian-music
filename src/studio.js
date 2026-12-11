@@ -181,7 +181,7 @@ function loginView() {
       <button class="mm-link" type="button" data-go="forgot">Mot de passe oublié ?</button>
     </form>
     <div class="mm-studio-card mm-form">
-      <h3>Nouveau sur Mauritanian Music ?</h3>
+      <h3>Nouveau sur MrMusify ?</h3>
       <p>Crée un compte pour publier ta musique, compléter ton profil d'artiste et demander le badge vérifié.</p>
       ${open ? `<button class="mm-secondary" type="button" data-go="register">Créer un compte</button>` : `<p class="mm-studio-muted">Les inscriptions ne sont pas encore ouvertes.</p>`}
       ${open ? `<button class="mm-link" type="button" data-go="resend">Je n'ai pas reçu l'e-mail de confirmation</button>` : ""}
@@ -275,7 +275,7 @@ function artistView() {
       ${statusBadge(release.status)}
     </button></li>`).join("");
   const verificationBlock = artist.verified
-    ? `<p class="mm-verified-line"><span class="mm-verified">✓</span> Ce profil est vérifié par l'équipe Mauritanian Music.</p>`
+    ? `<p class="mm-verified-line"><span class="mm-verified">✓</span> Ce profil est vérifié par l'équipe MrMusify.</p>`
     : verification?.status === "pending"
       ? `<p>Demande envoyée le ${formatDate(verification.submittedAt)}. Elle est en cours d'examen.</p>`
       : `${verification?.status === "rejected" ? `<p class="mm-form-notice error">Demande refusée${verification.reviewNote ? " : " + escapeHtml(verification.reviewNote) : "."}</p>` : ""}
@@ -564,7 +564,7 @@ const FORM_HANDLERS = {
   },
   async verification(form, values) {
     await api(`/api/studio/artists/${studio.artistId}/verification-requests`, { method: "POST", body: values });
-    setNotice("success", "Demande envoyée. L'équipe Mauritanian Music va l'examiner.");
+    setNotice("success", "Demande envoyée. L'équipe MrMusify va l'examiner.");
     await go("artist", { keepNotice: true });
   },
   async release(form, values) {

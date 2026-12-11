@@ -25,7 +25,7 @@ export function registrationOpen(env) {
 
 function assertAccountsEnabled(env) {
   if (!accountsEnabled(env)) {
-    throw new HttpError(503, "Les comptes ne sont pas encore activés sur Mauritanian Music.");
+    throw new HttpError(503, "Les comptes ne sont pas encore activés sur MrMusify.");
   }
 }
 
@@ -120,8 +120,8 @@ async function recentlyIssued(env, table, userId) {
 async function sendVerificationEmail(env, user, token) {
   await sendEmail(env, {
     to: user.email,
-    subject: "Confirme ton adresse e-mail — Mauritanian Music",
-    intro: `Bonjour ${user.display_name}, confirme ton adresse pour activer ton compte Mauritanian Music.`,
+    subject: "Confirme ton adresse e-mail — MrMusify",
+    intro: `Bonjour ${user.display_name}, confirme ton adresse pour activer ton compte MrMusify.`,
     actionLabel: "Confirmer mon adresse",
     actionUrl: `${appOrigin(env)}/?verifier=${encodeURIComponent(token)}`,
     outro: "Ce lien expire dans 24 heures. Si tu n'as pas créé de compte, ignore ce message."
@@ -253,7 +253,7 @@ async function forgotPassword(request, env) {
     try {
       await sendEmail(env, {
         to: user.email,
-        subject: "Réinitialise ton mot de passe — Mauritanian Music",
+        subject: "Réinitialise ton mot de passe — MrMusify",
         intro: `Bonjour ${user.display_name}, une réinitialisation du mot de passe a été demandée pour ton compte.`,
         actionLabel: "Choisir un nouveau mot de passe",
         actionUrl: `${appOrigin(env)}/?reinitialiser=${encodeURIComponent(token)}`,
