@@ -67,6 +67,9 @@ function visibleTracks() {
 }
 function coverMarkup(track, index, compact = false) {
   const colors = ["sand", "orange", "green", "blue"];
+  if (track.coverUrl && track.coverUrl.startsWith("/api/covers/")) {
+    return `<div class="mm-cover mm-cover-image"><img src="${escapeHtml(track.coverUrl)}" alt="" loading="lazy" decoding="async"></div>`;
+  }
   return `<div class="mm-cover mm-cover-${colors[index % colors.length]}">
     <span class="mm-cover-symbol">♪</span>
     <span class="mm-cover-index">${String(index + 1).padStart(2, "0")}</span>

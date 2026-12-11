@@ -93,6 +93,11 @@ async function go(view, params = {}) {
       if (!studio.artist || studio.artist.artist.id !== studio.release.release.artistId) {
         studio.artist = await api(`/api/studio/artists/${studio.release.release.artistId}`);
       }
+    } else if (view === "distribution") {
+      studio.distribution = await api(`/api/studio/releases/${studio.releaseId}/distribution`);
+      if (!studio.artist || studio.artist.artist.id !== studio.distribution.release.artistId) {
+        studio.artist = await api(`/api/studio/artists/${studio.distribution.release.artistId}`);
+      }
     } else if (view === "admin") {
       studio.adminRequests = (await api("/api/admin/verification-requests")).requests;
     }
@@ -172,6 +177,81 @@ function header(title, subtitle, back) {
 
 function statusBadge(status) {
   return `<span class="mm-status mm-status-${status}">${STATUS_LABELS[status] || status}</span>`;
+}
+
+// ---------- distribution ----------
+
+const DISTRIBUTION_ACTIVE = ["pending", "approved", "delivered", "live"];
+const DISTRIBUTION_STEPS = ["pending", "approved", "delivered", "live"];
+
+function distributionView() {
+  const { release, tracks, platforms, checklist, ready, canRequest, request } = studio.distribution;
+  const artist = studio.artist.artist;
+  const locked = Boolean(request && DISTRIBUTION_ACTIVE.includes(request.status));
+  const platformName = id => platforms.find(platform => platform.id === id)?.label || id;
+  const done = checklist.filter(item => item.ok).length;
+  const cover = release.cover
+    ? `<img class="mm-distribution-cover" src="${escapeHtml(release.cover.url)}?v=${encodeURIComponent(release.updatedAt || "")}" alt="Pochette de ${escapeHtml(release.title)}"><p class="mm-studio-muted">${release.cover.width} × ${release.cover.height} pixels</p>`
+    : '<div class="mm-distribution-cover mm-distribution-cover-empty">Pas encore de pochette</div>';
+  const step = request ? DISTRIBUTION_STEPS.indexOf(request.status) : -1;
+  const statusCard = request ? `<section class="mm-studio-card mm-distribution-status">
+      <div class="mm-studio-card-head"><h3>Suivi de la distribution</h3><span class="mm-status mm-distribution-${request.status}">${escapeHtml(request.statusLabel)}</span></div>
+      ${step >= 0 ? `<ol class="mm-distribution-steps">${["Demande envoyée", "Validée par MrMusify", "Envoyée aux plateformes", "En ligne"].map((label, index) => `<li class="${index <= step ? "done" : ""}">${label}</li>`).join("")}</ol>` : ""}
+      <p>Plateformes : ${request.platforms.map(id => escapeHtml(platformName(id))).join(", ")}.</p>
+      ${request.note ? `<p class="mm-distribution-note"><strong>Message de l'équipe :</strong> ${escapeHtml(request.note)}</p>` : ""}
+      ${Object.keys(request.links).length ? `<div class="mm-distribution-links">${Object.entries(request.links).map(([id, url]) => `<a class="mm-secondary" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(platformName(id))} ↗</a>`).join("")}</div>` : ""}
+      ${request.status === "pending" && canRequest ? '<button class="mm-link" type="button" data-action="cancel-distribution">Annuler la demande</button>' : ""}
+      ${["rejected", "cancelled"].includes(request.status) ? "<p class=\"mm-studio-muted\">Corrige ta sortie si besoin, puis envoie une nouvelle demande ci-dessous.</p>" : ""}
+    </section>` : "";
+  return `${header("Distribuer <em>partout.</em>", `${escapeHtml(release.title)} · ${escapeHtml(artist.displayName)}`, { view: "release", artistId: artist.id, label: release.title })}
+  ${statusCard}
+  <section class="mm-studio-card">
+    <div class="mm-studio-card-head"><h3>Avant d'envoyer</h3><span>${done} / ${checklist.length}</span></div>
+    <ul class="mm-checklist">${checklist.map(item => `<li class="${item.ok ? "ok" : ""}"><span aria-hidden="true">${item.ok ? "✓" : "○"}</span><div><strong>${escapeHtml(item.label)}</strong>${!item.ok && item.hint ? `<small>${escapeHtml(item.hint)}</small>` : ""}</div></li>`).join("")}</ul>
+  </section>
+  <fieldset class="mm-distribution-fields" ${locked ? "disabled" : ""}>
+  ${locked ? '<p class="mm-studio-muted">Une demande est en cours : ces informations sont verrouillées.</p>' : ""}
+  <div class="mm-studio-columns">
+    <section class="mm-studio-card">
+      <div class="mm-studio-card-head"><h3>Pochette</h3></div>
+      ${cover}
+      <form class="mm-form" data-form="cover">
+        <label class="mm-field"><span>Nouvelle pochette</span><input type="file" name="file" accept="image/jpeg,image/png" required><small>Image carrée JPG ou PNG, 3000 × 3000 pixels recommandés, 15 Mo maximum. Pas de texte flou, de logo de plateforme ni de contenu choquant.</small></label>
+        <button class="mm-primary" type="submit">Envoyer la pochette</button>
+      </form>
+    </section>
+    <section class="mm-studio-card">
+      <div class="mm-studio-card-head"><h3>Droits et codes</h3></div>
+      <form class="mm-form" data-form="distribution-info">
+        ${field("Mention © (pochette et textes)", "copyrightLine", { value: release.copyrightLine, max: 200, placeholder: `© ${new Date().getFullYear()} ${artist.displayName}` })}
+        ${field("Mention ℗ (enregistrement)", "phonographicLine", { value: release.phonographicLine, max: 200, placeholder: `℗ ${new Date().getFullYear()} ${artist.displayName}` })}
+        ${field("Date de sortie", "releaseDate", { type: "date", value: release.releaseDate || (release.publishedAt || "").slice(0, 10) })}
+        ${field("Code UPC (facultatif)", "upc", { value: release.upc, max: 13, hint: "Laisse vide : MrMusify en obtiendra un auprès du distributeur." })}
+        <button class="mm-primary" type="submit">Enregistrer</button>
+      </form>
+    </section>
+  </div>
+  <section class="mm-studio-card">
+    <div class="mm-studio-card-head"><h3>Crédits des morceaux</h3><span>${tracks.length}</span></div>
+    <div class="mm-credits-list">${tracks.map(track => `<form class="mm-form mm-credits" data-form="credits" data-track-id="${escapeHtml(track.id)}">
+      <div class="mm-credits-head"><strong>${track.trackNumber ? `${track.trackNumber}. ` : ""}${escapeHtml(track.title)}</strong><span class="mm-status ${track.lossless ? "mm-status-published" : "mm-status-archived"}">${track.lossless ? "Qualité studio" : "MP3 : à renvoyer en WAV ou FLAC"}</span></div>
+      ${field("Auteurs-compositeurs (noms réels)", "songwriters", { value: track.songwriters, max: 400, placeholder: "Prénom Nom, Prénom Nom" })}
+      ${field("Producteurs (facultatif)", "producers", { value: track.producers, max: 400 })}
+      ${field("ISRC (facultatif)", "isrc", { value: track.isrc, max: 15, placeholder: "Fourni par MrMusify si vide" })}
+      <button class="mm-secondary" type="submit">Enregistrer</button>
+    </form>`).join("")}</div>
+  </section>
+  </fieldset>
+  ${locked ? "" : `<section class="mm-studio-card mm-distribution-request">
+    <div class="mm-studio-card-head"><h3>Envoyer la demande</h3></div>
+    ${canRequest ? `<form class="mm-form" data-form="distribute">
+      <fieldset class="mm-platform-grid"><legend>Plateformes</legend>${platforms.map(platform => `<label class="mm-check"><input type="checkbox" name="platform-${platform.id}" checked> ${escapeHtml(platform.label)}</label>`).join("")}</fieldset>
+      <label class="mm-check"><input type="checkbox" name="rightsConfirmed" required> Je certifie détenir tous les droits sur ces morceaux et cette pochette (aucun sample, aucune reprise non autorisée) et j'autorise MrMusify à les distribuer.</label>
+      <button class="mm-primary" type="submit" ${ready ? "" : "disabled"}>Demander la distribution</button>
+      ${ready ? "" : '<p class="mm-studio-muted">Complète d\'abord la liste « Avant d\'envoyer ».</p>'}
+    </form>` : "<p>Seul un propriétaire du profil peut demander la distribution.</p>"}
+  </section>`}
+  <p class="mm-studio-muted mm-distribution-footnote">La validation par l'équipe MrMusify prend quelques jours, puis comptez 1 à 3 semaines pour la mise en ligne sur les plateformes. Une fois en ligne sur YouTube, nous pourrons demander ta chaîne officielle d'artiste.</p>`;
 }
 
 // ---------- views ----------
@@ -388,6 +468,10 @@ function releaseView() {
   <section class="mm-studio-card mm-release-status">
     <div class="mm-studio-card-head"><h3>Publication</h3>${statusBadge(release.status)}</div>
     ${actions}
+    <div class="mm-distribute-cta">
+      <div><strong>Distribuer sur YouTube, Spotify, Apple Music…</strong><p class="mm-studio-muted">MrMusify envoie ta sortie sur les grandes plateformes mondiales et africaines.</p></div>
+      <button class="mm-secondary" type="button" data-go="distribution" data-release-id="${escapeHtml(release.id)}">Préparer la distribution</button>
+    </div>
     ${draft ? "" : '<p class="mm-studio-muted">Pour modifier les informations ou les morceaux, repasse d\'abord la sortie en brouillon.</p>'}
   </section>
   <div class="mm-studio-columns">
@@ -465,6 +549,7 @@ function render() {
     markup = {
       artist: () => studio.artist ? artistView() : dashboardView(),
       release: () => studio.release && studio.artist ? releaseView() : dashboardView(),
+      distribution: () => studio.distribution && studio.artist ? distributionView() : dashboardView(),
       account: accountView,
       admin: adminView
     }[studio.view]?.() || dashboardView();
@@ -519,7 +604,43 @@ async function acceptPendingInvitation() {
   return true;
 }
 
+async function uploadCover(file) {
+  const response = await fetch(`/api/studio/releases/${studio.releaseId}/cover`, {
+    method: "PUT", credentials: "same-origin", headers: { "Content-Type": file.type }, body: file
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(data.error || "Envoi de la pochette impossible.");
+    error.status = response.status;
+    throw error;
+  }
+  return data;
+}
+
 const FORM_HANDLERS = {
+  async cover(form) {
+    const file = form.elements.file.files[0];
+    if (!file) throw new Error("Choisis une image.");
+    studio.distribution = await uploadCover(file);
+    setNotice("success", "Pochette enregistrée.");
+    render();
+  },
+  async "distribution-info"(form, values) {
+    studio.distribution = await api(`/api/studio/releases/${studio.releaseId}/distribution-info`, { method: "PATCH", body: values });
+    setNotice("success", "Informations enregistrées.");
+    render();
+  },
+  async credits(form, values) {
+    studio.distribution = await api(`/api/studio/tracks/${form.dataset.trackId}/credits`, { method: "PATCH", body: values });
+    setNotice("success", "Crédits enregistrés.");
+    render();
+  },
+  async distribute(form, values) {
+    const platforms = studio.distribution.platforms.map(platform => platform.id).filter(id => values[`platform-${id}`]);
+    studio.distribution = await api(`/api/studio/releases/${studio.releaseId}/distribution`, { method: "POST", body: { platforms, rightsConfirmed: values.rightsConfirmed === true } });
+    setNotice("success", "Demande envoyée ! L'équipe MrMusify va vérifier ta sortie et te tiendra informé par e-mail.");
+    render();
+  },
   async login(form, values) {
     const result = await api("/api/auth/login", { method: "POST", body: { email: values.email, password: values.password } });
     studio.session.user = result.user;
@@ -649,6 +770,12 @@ const FORM_HANDLERS = {
 };
 
 const ACTION_HANDLERS = {
+  async "cancel-distribution"() {
+    if (!confirm("Annuler la demande de distribution ?")) return;
+    studio.distribution = await api(`/api/studio/releases/${studio.releaseId}/distribution/cancel`, { method: "POST", body: {} });
+    setNotice("success", "Demande annulée.");
+    render();
+  },
   async logout() {
     await api("/api/auth/logout", { method: "POST", body: {} });
     studio.session.user = null;
@@ -730,10 +857,6 @@ function bindRoot(root) {
   });
 }
 
-/**
- * Reads one-time links from emails (?verifier=, ?reinitialiser=, ?invitation=),
- * removes them from the address bar and returns true if the Studio should open.
- */
 const OAUTH_MESSAGES = {
   annulee: "Connexion Google annulée.",
   "non-verifiee": "Ton adresse Google n'est pas vérifiée : utilise une autre méthode de connexion.",
@@ -742,6 +865,10 @@ const OAUTH_MESSAGES = {
   erreur: "La connexion avec Google a échoué. Réessaie dans un instant."
 };
 
+/**
+ * Reads one-time links from emails (?verifier=, ?reinitialiser=, ?invitation=),
+ * removes them from the address bar and returns true if the Studio should open.
+ */
 export function consumeAccountLinks() {
   const params = new URLSearchParams(location.search);
   const oauth = params.get("connexion");

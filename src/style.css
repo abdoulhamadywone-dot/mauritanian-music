@@ -1050,7 +1050,7 @@ button,input,select,textarea{font-family:var(--mm-font)}
 .mm-ad-actions{justify-content:flex-start;flex-wrap:wrap}
 .mm-admin-root :is(.mm-primary,.mm-secondary,.mm-danger){padding:8px 16px;font-size:13px}
 .mm-admin-month{display:flex;align-items:center;gap:8px;color:var(--mm-muted);font-size:13px}
-.mm-admin-month input{padding:7px 10px;border:1px solid #ffffff26;border-radius:6px;background:var(--mm-elev);color:#fff;color-scheme:dark}
+.mm-admin-month :is(input,select){padding:7px 10px;border:1px solid #ffffff26;border-radius:6px;background:var(--mm-elev);color:#fff;color-scheme:dark}
 .mm-revenue-stats{grid-template-columns:repeat(3,minmax(0,1fr));margin-top:12px}
 .mm-revenue-stats strong{font-size:22px}
 .mm-revenue-campaigns{display:grid;gap:4px}
@@ -1119,3 +1119,37 @@ button,input,select,textarea{font-family:var(--mm-font)}
 .mm-oauth-divider{display:flex;align-items:center;gap:12px;color:var(--mm-muted);font-size:12px}
 .mm-oauth-divider:before,.mm-oauth-divider:after{content:"";flex:1;height:1px;background:#ffffff26}
 .mm-studio-root a.mm-oauth-button,.mm-studio-root a.mm-oauth-button:hover{color:#1f1f1f;text-decoration:none}
+.mm-cover-image{padding:0;overflow:hidden;background:#222}.mm-cover-image img{display:block;width:100%;height:100%;object-fit:cover}
+
+/* Distribution */
+.mm-distribute-cta{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:16px;padding:16px;border-radius:8px;background:linear-gradient(120deg,#00a95c26,#ffc4001a)}
+.mm-distribute-cta p{margin:4px 0 0}
+.mm-checklist{display:grid;gap:8px;margin:0;padding:0;list-style:none}
+.mm-checklist li{display:flex;gap:12px;align-items:flex-start;padding:10px 12px;border-radius:8px;background:#ffffff08}
+.mm-checklist li>span{display:grid;place-items:center;flex:none;width:24px;height:24px;border-radius:50%;background:#ffffff14;color:var(--mm-muted);font-weight:800}
+.mm-checklist li.ok>span{background:var(--mm-accent);color:#000}
+.mm-checklist li div{display:grid;gap:3px}
+.mm-checklist small{color:var(--mm-gold);font-size:12px}
+.mm-distribution-fields{min-width:0;margin:0;padding:0;border:0}
+.mm-distribution-fields:disabled{opacity:.6}
+.mm-distribution-cover{display:block;width:100%;max-width:260px;aspect-ratio:1;border-radius:8px;object-fit:cover;background:#ffffff0d}
+.mm-distribution-cover-empty{display:grid;place-items:center;color:var(--mm-muted);font-size:13px;border:1px dashed #ffffff33}
+.mm-credits-list{display:grid;gap:12px}
+.mm-credits{padding:14px;border-radius:8px;background:#ffffff08}
+.mm-credits-head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px}
+.mm-platform-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;margin:0;padding:0;border:0}
+.mm-platform-grid legend{margin-bottom:8px;font-weight:700}
+.mm-distribution-steps{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:14px 0;padding:0;list-style:none;counter-reset:step}
+.mm-distribution-steps li{position:relative;padding-top:14px;border-top:4px solid #ffffff1f;color:var(--mm-muted);font-size:12px}
+.mm-distribution-steps li.done{border-color:var(--mm-accent);color:#fff}
+.mm-distribution-links{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.mm-distribution-links a{text-decoration:none}
+.mm-distribution-note{padding:10px 12px;border-left:3px solid var(--mm-gold);background:#ffc40014}
+.mm-distribution-live,.mm-distribution-delivered,.mm-distribution-approved{background:#00a95c33;color:var(--mm-accent-hi)}
+.mm-distribution-pending{background:#ffc40026;color:var(--mm-gold)}
+.mm-distribution-rejected,.mm-distribution-cancelled{background:#ffffff14;color:var(--mm-muted)}
+.mm-distribution-footnote{margin-top:14px;font-size:13px}
+.mm-distribution-admin{display:grid;gap:10px}
+.mm-distribution-admin textarea,.mm-distribution-admin input{width:100%}
+.mm-distribution-admin-links{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px}
+@media(max-width:650px){.mm-distribute-cta{flex-direction:column;align-items:flex-start}.mm-distribution-steps{grid-template-columns:1fr 1fr}}

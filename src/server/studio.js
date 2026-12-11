@@ -34,13 +34,13 @@ async function membership(env, artistId, userId) {
   return row.role;
 }
 
-async function requireOwner(env, artistId, userId) {
+export async function requireOwner(env, artistId, userId) {
   const role = await membership(env, artistId, userId);
   if (role !== "owner") throw new HttpError(403, "Seul un propriétaire du profil peut faire cette action.");
   return role;
 }
 
-async function loadRelease(env, releaseId, userId) {
+export async function loadRelease(env, releaseId, userId) {
   assertId(releaseId);
   const release = await env.DB.prepare(
     `SELECT al.*, m.role FROM albums al
@@ -89,7 +89,7 @@ function artistJson(row) {
   };
 }
 
-function releaseJson(row) {
+export function releaseJson(row) {
   return {
     id: row.id,
     artistId: row.artist_id,
@@ -107,7 +107,7 @@ function releaseJson(row) {
   };
 }
 
-function trackJson(row) {
+export function trackJson(row) {
   return {
     id: row.id,
     title: row.title,
@@ -162,7 +162,7 @@ function releaseFields(body, { requireTitle }) {
   return fields;
 }
 
-function normalizeIsrc(value) {
+export function normalizeIsrc(value) {
   const isrc = text(value, { field: "ISRC", max: 15 }).replace(/-/g, "").toUpperCase();
   if (isrc && !ISRC_PATTERN.test(isrc)) throw new HttpError(400, "Code ISRC invalide (exemple : FR-AB1-24-00001).");
   return isrc;

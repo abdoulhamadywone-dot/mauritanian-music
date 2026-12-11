@@ -845,3 +845,128 @@ test("Google sign-in links existing accounts and evicts unconfirmed squatters", 
   assert.equal((await call(env, "/api/auth/session", { origin: null, cookie })).data.user.id, owner.id);
   assert.equal((await call(env, "/api/auth/login", { method: "POST", body: { email: "proprio@gmail.com", password: PASSWORD } })).status, 200);
 });
+
+// ---------- distribution ----------
+
+function fakePng(width, height) {
+  const bytes = new Uint8Array(64);
+  bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(16, width);
+  view.setUint32(20, height);
+  return bytes;
+}
+
+async function putCover(env, cookie, releaseId, bytes, type = "image/png") {
+  return call(env, `/api/studio/releases/${releaseId}/cover`, {
+    method: "PUT", cookie, raw: bytes, headers: { "Content-Type": type, "Content-Length": String(bytes.byteLength) }
+  });
+}
+
+test("distribution: checklist, request, admin workflow and package", async () => {
+  const env = makeEnv();
+  const owner = await createVerifiedUser(env, "distrib@example.mr");
+  const artist = await createArtist(env, owner.cookie, "Vieux Farka Test");
+  const release = await createRelease(env, owner.cookie, artist.id, { title: "Sahara", releaseType: "single" });
+  const mp3 = await uploadTrack(env, owner.cookie, release.id, "Version MP3");
+  const wav = await uploadTrack(env, owner.cookie, release.id, "Désert", { "Content-Type": "audio/wav" });
+  assert.equal(wav.status, 201);
+  await call(env, `/api/studio/tracks/${mp3.data.track.id}`, { method: "DELETE", cookie: owner.cookie });
+  const base = `/api/studio/releases/${release.id}`;
+
+  let state = await call(env, `${base}/distribution`, { origin: null, cookie: owner.cookie });
+  assert.equal(state.status, 200);
+  assert.equal(state.data.ready, false);
+  const failing = state.data.checklist.filter(item => !item.ok).map(item => item.id).sort();
+  assert.deepEqual(failing, ["cover", "credits", "date", "published", "rights"]);
+
+  // Covers must be square and large enough; 1400 px is accepted but not enough to distribute.
+  assert.equal((await putCover(env, owner.cookie, release.id, fakePng(3000, 2000))).status, 400);
+  assert.equal((await putCover(env, owner.cookie, release.id, fakePng(800, 800))).status, 400);
+  assert.equal((await putCover(env, owner.cookie, release.id, new Uint8Array([1, 2, 3]), "image/gif")).status, 415);
+  state = await putCover(env, owner.cookie, release.id, fakePng(1400, 1400));
+  assert.equal(state.status, 200);
+  assert.equal(state.data.checklist.find(item => item.id === "cover").ok, false);
+  state = await putCover(env, owner.cookie, release.id, fakePng(3000, 3000));
+  assert.equal(state.data.checklist.find(item => item.id === "cover").ok, true);
+  assert.equal([...env.MUSIC_STORE.objects.keys()].filter(key => key.startsWith("covers/")).length, 1, "the replaced cover is deleted");
+
+  await call(env, `${base}/submit`, { method: "POST", cookie: owner.cookie, body: {} });
+  const trackId = wav.data.track.id;
+  assert.equal((await call(env, `/api/studio/tracks/${trackId}/credits`, { method: "PATCH", cookie: owner.cookie, body: { isrc: "bad" } })).status, 400);
+  await call(env, `/api/studio/tracks/${trackId}/credits`, { method: "PATCH", cookie: owner.cookie, body: { songwriters: "Aïcha Mint Test", producers: "Studio Nouakchott", isrc: "MR-AB1-26-00001" } });
+  state = await call(env, `${base}/distribution-info`, { method: "PATCH", cookie: owner.cookie, body: { copyrightLine: "© 2026 Vieux Farka Test", phonographicLine: "℗ 2026 Vieux Farka Test", upc: "123456789012", releaseDate: "2026-12-01" } });
+  assert.equal(state.data.ready, true, JSON.stringify(state.data.checklist));
+  assert.equal(state.data.tracks[0].isrc, "MRAB12600001");
+
+  // Only an owner can request, with platforms and a rights statement.
+  assert.equal((await call(env, `${base}/distribution`, { method: "POST", cookie: owner.cookie, body: { platforms: ["youtube"], rightsConfirmed: false } })).status, 400);
+  assert.equal((await call(env, `${base}/distribution`, { method: "POST", cookie: owner.cookie, body: { platforms: ["napster"], rightsConfirmed: true } })).status, 400);
+  const outsider = await createVerifiedUser(env, "outsider@example.mr");
+  assert.equal((await call(env, `${base}/distribution`, { origin: null, cookie: outsider.cookie })).status, 404);
+  const requested = await call(env, `${base}/distribution`, { method: "POST", cookie: owner.cookie, body: { platforms: ["youtube", "spotify", "youtube"], rightsConfirmed: true } });
+  assert.equal(requested.status, 201, JSON.stringify(requested.data));
+  assert.equal(requested.data.request.status, "pending");
+  assert.deepEqual(requested.data.request.platforms, ["youtube", "spotify"]);
+  assert.equal((await call(env, `${base}/distribution`, { method: "POST", cookie: owner.cookie, body: { platforms: ["youtube"], rightsConfirmed: true } })).status, 409);
+  // Everything is locked while the request is in progress.
+  assert.equal((await putCover(env, owner.cookie, release.id, fakePng(3000, 3000))).status, 409);
+  assert.equal((await call(env, `/api/studio/tracks/${trackId}/credits`, { method: "PATCH", cookie: owner.cookie, body: { songwriters: "X" } })).status, 409);
+
+  // Admin side.
+  const admin = { origin: null, cookie: owner.cookie, headers: { Authorization: "Bearer admin-token" } };
+  assert.equal((await call(env, "/api/admin/distribution", { origin: null, cookie: owner.cookie })).status, 401);
+  const list = await call(env, "/api/admin/distribution", admin);
+  assert.equal(list.data.requests.length, 1);
+  const id = list.data.requests[0].id;
+  assert.equal(list.data.requests[0].artistName, "Vieux Farka Test");
+  const patch = body => call(env, `/api/admin/distribution/${id}`, { ...admin, method: "PATCH", body });
+  assert.equal((await patch({ status: "live" })).status, 409);
+  assert.equal((await patch({ status: "approved" })).data.request.status, "approved");
+  assert.equal((await patch({ status: "delivered", partnerReference: "FUGA-123" })).data.request.partnerReference, "FUGA-123");
+  assert.equal((await patch({ links: { youtube: "javascript:alert(1)" } })).status, 400);
+  const live = await patch({ status: "live", links: { youtube: "https://music.youtube.com/playlist?list=abc", spotify: "https://open.spotify.com/album/xyz" } });
+  assert.equal(live.data.request.status, "live");
+  assert.ok(outbox.some(message => message.subject.includes("en ligne")), "the owner is told by email");
+
+  const pack = await call(env, `/api/admin/distribution/${id}/package`, admin);
+  assert.equal(pack.data.release.upc, "123456789012");
+  assert.equal(pack.data.tracks[0].songwriters, "Aïcha Mint Test");
+  const file = await call(env, pack.data.tracks[0].file, admin);
+  assert.equal(file.status, 200);
+  assert.equal((await call(env, pack.data.release.cover.file, admin)).status, 200);
+
+  state = await call(env, `${base}/distribution`, { origin: null, cookie: owner.cookie });
+  assert.equal(state.data.request.links.spotify, "https://open.spotify.com/album/xyz");
+  // Published covers show in the catalogue for signed-in members.
+  const catalogueTrack = (await catalogue(env)).find(track => track.title === "Désert");
+  assert.equal(catalogueTrack.coverUrl, `/api/covers/${release.id}`);
+  assert.equal((await call(env, catalogueTrack.coverUrl, { origin: null, cookie: outsider.cookie })).status, 200);
+  assert.equal((await call(env, catalogueTrack.coverUrl, { origin: null })).status, 401);
+});
+
+test("distribution: rejection needs a reason and pending requests can be cancelled", async () => {
+  const env = makeEnv();
+  const owner = await createVerifiedUser(env, "rejet@example.mr");
+  const artist = await createArtist(env, owner.cookie, "Groupe Test");
+  const release = await createRelease(env, owner.cookie, artist.id, { title: "Nuit", releaseType: "single" });
+  const wav = await uploadTrack(env, owner.cookie, release.id, "Nuit", { "Content-Type": "audio/flac" });
+  const base = `/api/studio/releases/${release.id}`;
+  await putCover(env, owner.cookie, release.id, fakePng(3000, 3000));
+  await call(env, `${base}/submit`, { method: "POST", cookie: owner.cookie, body: {} });
+  await call(env, `/api/studio/tracks/${wav.data.track.id}/credits`, { method: "PATCH", cookie: owner.cookie, body: { songwriters: "Groupe Test" } });
+  await call(env, `${base}/distribution-info`, { method: "PATCH", cookie: owner.cookie, body: { copyrightLine: "© 2026 G", phonographicLine: "℗ 2026 G" } });
+  const body = { platforms: ["boomplay"], rightsConfirmed: true };
+  assert.equal((await call(env, `${base}/distribution`, { method: "POST", cookie: owner.cookie, body })).status, 201);
+  const cancelled = await call(env, `${base}/distribution/cancel`, { method: "POST", cookie: owner.cookie, body: {} });
+  assert.equal(cancelled.data.request.status, "cancelled");
+  assert.equal((await call(env, `${base}/distribution`, { method: "POST", cookie: owner.cookie, body })).status, 201);
+  const admin = { origin: null, cookie: owner.cookie, headers: { Authorization: "Bearer admin-token" } };
+  const id = (await call(env, "/api/admin/distribution?status=pending", admin)).data.requests[0].id;
+  assert.equal((await call(env, `/api/admin/distribution/${id}`, { ...admin, method: "PATCH", body: { status: "rejected" } })).status, 400);
+  const rejected = await call(env, `/api/admin/distribution/${id}`, { ...admin, method: "PATCH", body: { status: "rejected", note: "Pochette floue" } });
+  assert.equal(rejected.data.request.status, "rejected");
+  // After a rejection the artist can fix the release and ask again.
+  assert.equal((await putCover(env, owner.cookie, release.id, fakePng(3000, 3000))).status, 200);
+  assert.equal((await call(env, `${base}/distribution`, { method: "POST", cookie: owner.cookie, body })).status, 201);
+});
