@@ -3,6 +3,7 @@ import { audioUrl, checkAudioUpload, extensionFor, serveAudioObject } from "./se
 import { handleAuth, accountsEnabled, registrationOpen } from "./server/auth.js";
 import { handleStudio, publishDueReleases } from "./server/studio.js";
 import { handleAdmin, requireUploadToken, metadataHeader } from "./server/admin.js";
+import { handleMonetisation } from "./server/monetisation.js";
 
 function safeKey(key) {
   return key.startsWith("tracks/") && !key.includes("..") && !key.startsWith("/");
@@ -213,6 +214,9 @@ async function route(request, env, url) {
 
   const adminResponse = await handleAdmin(request, env, url, { safeKey });
   if (adminResponse) return adminResponse;
+
+  const monetisationResponse = await handleMonetisation(request, env, url);
+  if (monetisationResponse) return monetisationResponse;
 
   if (url.pathname === "/api/tracks" && request.method === "GET") return listTracks(url, env);
   if (url.pathname === "/api/upload" && request.method === "POST") return adminUpload(request, env);
