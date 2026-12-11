@@ -8,7 +8,7 @@ import { requireUser, audit } from "./auth.js";
 import { rateLimit } from "./ratelimit.js";
 import { emailConfigured, sendEmail, appOrigin } from "./email.js";
 import { requireUploadToken } from "./admin.js";
-import { loadRelease, requireOwner, normalizeIsrc, releaseJson, trackJson } from "./studio.js";
+import { loadRelease, requireOwner, normalizeIsrc, releaseJson, trackJson, ARTIST_LINKS } from "./studio.js";
 
 export const PLATFORMS = [
   { id: "youtube", label: "YouTube Music et Content ID" },
@@ -165,6 +165,20 @@ export function checklist(release, tracks) {
   ];
 }
 
+/** The artist's public links, as distributors ask for them for YouTube Content ID. */
+async function artistPresence(env, artistId) {
+  const row = await env.DB.prepare(`SELECT ${ARTIST_LINKS.map(link => link.column).join(", ")} FROM artists WHERE id = ?`).bind(artistId).first();
+  const links = ARTIST_LINKS.map(link => ({ id: link.key, label: link.label, url: row?.[link.column] || "", social: Boolean(link.social), store: Boolean(link.store) }));
+  const filled = links.filter(link => link.url);
+  return {
+    links,
+    filled: filled.length,
+    total: links.length,
+    social: filled.filter(link => link.social).length,
+    youtube: Boolean(row?.youtube_url)
+  };
+}
+
 async function notifyOwners(env, row, status) {
   if (!emailConfigured(env)) return;
   const { results } = await env.DB.prepare(
@@ -208,6 +222,7 @@ async function getDistribution(request, env, releaseId) {
     checklist: items,
     ready: items.every(item => item.ok),
     canRequest: release.role === "owner",
+    presence: await artistPresence(env, release.artist_id),
     request: requestJson(await latestRequest(env, releaseId))
   });
 }
@@ -445,8 +460,10 @@ async function adminPackage(request, env, id) {
     "SELECT al.*, ar.display_name AS artist_name FROM albums al JOIN artists ar ON ar.id = al.artist_id WHERE al.id = ?"
   ).bind(row.release_id).first();
   const tracks = await releaseTracks(env, row.release_id);
+  const presence = await artistPresence(env, row.artist_id);
   return json({
     request: requestJson(row),
+    artistLinks: Object.fromEntries(presence.links.filter(link => link.url).map(link => [link.label, link.url])),
     release: {
       title: release.title,
       artist: release.artist_name,

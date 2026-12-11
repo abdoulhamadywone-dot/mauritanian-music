@@ -464,6 +464,30 @@ test("invalid identifiers and injection payloads are handled safely", async () =
   assert.equal(badLink.status, 400);
   const wrongHost = await call(env, `/api/studio/artists/${artist.id}`, { method: "PATCH", cookie: user.cookie, body: { youtubeUrl: "https://evil.example/watch" } });
   assert.equal(wrongHost.status, 400);
+  const fakeTiktok = await call(env, `/api/studio/artists/${artist.id}`, { method: "PATCH", cookie: user.cookie, body: { tiktokUrl: "https://tiktok.com.evil.example/@x" } });
+  assert.equal(fakeTiktok.status, 400);
+});
+
+test("artist profiles keep links to social networks and store profiles", async () => {
+  const env = makeEnv();
+  const user = await createVerifiedUser(env, "liens@example.mr");
+  const artist = await createArtist(env, user.cookie, "Noura Liens Test");
+  const links = {
+    tiktokUrl: "https://www.tiktok.com/@noura",
+    facebookUrl: "https://www.facebook.com/noura",
+    spotifyUrl: "https://open.spotify.com/artist/abc",
+    appleMusicUrl: "https://music.apple.com/fr/artist/noura/1",
+    audiomackUrl: "https://audiomack.com/noura",
+    boomplayUrl: "https://www.boomplay.com/artists/1"
+  };
+  const saved = await call(env, `/api/studio/artists/${artist.id}`, { method: "PATCH", cookie: user.cookie, body: links });
+  assert.equal(saved.status, 200);
+  for (const [key, url] of Object.entries(links)) assert.equal(saved.data.artist[key], url);
+  const wrongStore = await call(env, `/api/studio/artists/${artist.id}`, { method: "PATCH", cookie: user.cookie, body: { spotifyUrl: "https://spotify.evil.example/artist/abc" } });
+  assert.equal(wrongStore.status, 400);
+  const cleared = await call(env, `/api/studio/artists/${artist.id}`, { method: "PATCH", cookie: user.cookie, body: { facebookUrl: "" } });
+  assert.equal(cleared.data.artist.facebookUrl, "");
+  assert.equal(cleared.data.artist.tiktokUrl, links.tiktokUrl);
 });
 
 // ---------- release lifecycle and public catalogue ----------
@@ -877,6 +901,8 @@ test("distribution: checklist, request, admin workflow and package", async () =>
   let state = await call(env, `${base}/distribution`, { origin: null, cookie: owner.cookie });
   assert.equal(state.status, 200);
   assert.equal(state.data.ready, false);
+  assert.equal(state.data.presence.filled, 0);
+  await call(env, `/api/studio/artists/${artist.id}`, { method: "PATCH", cookie: owner.cookie, body: { youtubeUrl: "https://www.youtube.com/@vieux", tiktokUrl: "https://www.tiktok.com/@vieux" } });
   const failing = state.data.checklist.filter(item => !item.ok).map(item => item.id).sort();
   assert.deepEqual(failing, ["cover", "credits", "date", "published", "rights"]);
 
@@ -932,12 +958,16 @@ test("distribution: checklist, request, admin workflow and package", async () =>
   const pack = await call(env, `/api/admin/distribution/${id}/package`, admin);
   assert.equal(pack.data.release.upc, "123456789012");
   assert.equal(pack.data.tracks[0].songwriters, "Aïcha Mint Test");
+  assert.deepEqual(pack.data.artistLinks, { YouTube: "https://www.youtube.com/@vieux", TikTok: "https://www.tiktok.com/@vieux" });
   const file = await call(env, pack.data.tracks[0].file, admin);
   assert.equal(file.status, 200);
   assert.equal((await call(env, pack.data.release.cover.file, admin)).status, 200);
 
   state = await call(env, `${base}/distribution`, { origin: null, cookie: owner.cookie });
   assert.equal(state.data.request.links.spotify, "https://open.spotify.com/album/xyz");
+  assert.equal(state.data.presence.filled, 2);
+  assert.equal(state.data.presence.social, 2);
+  assert.equal(state.data.presence.youtube, true);
   // Published covers show in the catalogue for signed-in members.
   const catalogueTrack = (await catalogue(env)).find(track => track.title === "Désert");
   assert.equal(catalogueTrack.coverUrl, `/api/covers/${release.id}`);
