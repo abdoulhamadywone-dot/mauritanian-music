@@ -1,7 +1,7 @@
 // Transactional email delivery through the Resend HTTP API.
 // Required Worker configuration (never in Git):
 //   RESEND_API_KEY  - secret (wrangler secret put RESEND_API_KEY)
-//   EMAIL_FROM      - e.g. "Mauritanian Music <compte@votre-domaine>"
+//   EMAIL_FROM      - e.g. "MrMusify <compte@votre-domaine>"
 //   APP_ORIGIN      - canonical site origin used in links, e.g. https://music.example
 
 export function emailConfigured(env) {
@@ -24,7 +24,7 @@ function escapeHtml(value) {
 export async function sendEmail(env, { to, subject, intro, actionLabel, actionUrl, outro }) {
   if (!emailConfigured(env)) throw new Error("Email delivery is not configured");
   const html = `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#1d1b16">
-<p><strong>Mauritanian Music</strong></p>
+<p><strong>MrMusify</strong></p>
 <p>${escapeHtml(intro)}</p>
 <p><a href="${escapeHtml(actionUrl)}" style="display:inline-block;background:#d6a33b;color:#111;padding:10px 18px;border-radius:6px;text-decoration:none">${escapeHtml(actionLabel)}</a></p>
 <p style="color:#666;font-size:13px">${escapeHtml(outro)}</p></div>`;

@@ -1,6 +1,6 @@
 # Application installable et mode hors connexion
 
-Mauritanian Music fournit un manifeste Web App et enregistre un service worker pour permettre aux navigateurs compatibles de proposer l'installation de l'application.
+MrMusify fournit un manifeste Web App et enregistre un service worker pour permettre aux navigateurs compatibles de proposer l'installation de l'application.
 
 ## Comportement
 

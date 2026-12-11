@@ -5,12 +5,20 @@
   "compatibility_date": "2025-01-01",
   // Accounts and the Artist Studio stay off until migrations 0001-0004 are
   // applied remotely and email delivery is configured (see docs/ACCOUNTS-ACTIVATION.md).
-  // APP_ORIGIN and EMAIL_FROM are set in the Cloudflare dashboard; keep_vars
-  // stops a deploy from erasing them. RESEND_API_KEY is a Worker secret.
+  // RESEND_API_KEY is a Worker secret, set in the Cloudflare dashboard;
+  // keep_vars stops a deploy from erasing dashboard variables.
   "keep_vars": true,
   "vars": {
-    "ACCOUNTS_ENABLED": "false"
+    "ACCOUNTS_ENABLED": "false",
+    "APP_ORIGIN": "https://mrmusify.com",
+    "EMAIL_FROM": "MrMusify <compte@mrmusify.com>"
   },
+  // Custom domains: Cloudflare creates the DNS records and certificates.
+  // The workers.dev address keeps working.
+  "routes": [
+    { "pattern": "mrmusify.com", "custom_domain": true },
+    { "pattern": "www.mrmusify.com", "custom_domain": true }
+  ],
   // Publishes scheduled releases when they are due.
   "triggers": {
     "crons": ["*/5 * * * *"]

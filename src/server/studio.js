@@ -280,7 +280,7 @@ async function updateArtist(request, env, artistId) {
     const current = await env.DB.prepare("SELECT display_name, verified FROM artists WHERE id = ?").bind(artistId).first();
     // A verified name cannot be changed by the artist: it would let a verified badge be reused.
     if (current.verified === 1 && current.display_name !== fields.display_name) {
-      throw new HttpError(409, "Le nom d'un profil vérifié ne peut être changé que par l'équipe Mauritanian Music.");
+      throw new HttpError(409, "Le nom d'un profil vérifié ne peut être changé que par l'équipe MrMusify.");
     }
   }
   const now = sqlNow();
@@ -558,8 +558,8 @@ async function inviteEditor(request, env, artistId) {
   try {
     await sendEmail(env, {
       to: email,
-      subject: `Invitation à gérer ${artist.display_name} — Mauritanian Music`,
-      intro: `${user.display_name} t'invite à rejoindre l'équipe de « ${artist.display_name} » sur Mauritanian Music en tant qu'éditeur.`,
+      subject: `Invitation à gérer ${artist.display_name} — MrMusify`,
+      intro: `${user.display_name} t'invite à rejoindre l'équipe de « ${artist.display_name} » sur MrMusify en tant qu'éditeur.`,
       actionLabel: "Accepter l'invitation",
       actionUrl: `${appOrigin(env)}/?invitation=${encodeURIComponent(token)}`,
       outro: "Connecte-toi (ou crée ton compte) avec cette adresse e-mail pour accepter. L'invitation expire dans 7 jours."
@@ -653,7 +653,7 @@ async function requestVerification(request, env, artistId) {
 
 async function requireAdmin(request, env) {
   const session = await requireUser(request, env);
-  if (session.user.is_platform_admin !== 1) throw new HttpError(403, "Réservé à l'équipe Mauritanian Music.");
+  if (session.user.is_platform_admin !== 1) throw new HttpError(403, "Réservé à l'équipe MrMusify.");
   return session;
 }
 
