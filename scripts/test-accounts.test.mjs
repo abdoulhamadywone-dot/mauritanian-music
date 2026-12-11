@@ -8,6 +8,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import worker from "../src/worker.js";
 import { publishDueReleases } from "../src/server/studio.js";
+import { previewLength } from "../src/server/share.js";
 
 const ORIGIN = "https://music.example";
 const MIGRATIONS_DIR = new URL("../migrations/", import.meta.url);
@@ -1146,4 +1147,82 @@ test("treasurer: pays artists with their own account, within the balance; monthl
   await call(env, `/api/admin/treasurers/${treasurer.id}`, { ...admin, method: "DELETE" });
   assert.equal((await call(env, "/api/auth/session", { origin: null, cookie: treasurer.cookie })).data.user.isTreasurer, false);
   assert.equal((await call(env, "/api/treasury/payouts/due", { origin: null, cookie: treasurer.cookie })).status, 403);
+});
+
+test("share pages: public track and artist pages, 30-second extract, nothing private leaks", async () => {
+  const env = makeEnv();
+  const owner = await createVerifiedUser(env, "partage@example.mr");
+  const artist = await createArtist(env, owner.cookie, "Noura <Partage>");
+  const release = await createRelease(env, owner.cookie, artist.id, { title: "Sahel & Co", releaseType: "single" });
+  const uploaded = await uploadTrack(env, owner.cookie, release.id, 'Titre "<script>alert(1)</script>"');
+  assert.equal(uploaded.status, 201);
+  assert.equal((await putCover(env, owner.cookie, release.id, fakePng(3000, 3000))).status, 200);
+  const key = env.DB.raw.prepare("SELECT r2_key FROM tracks WHERE id = ?").get(uploaded.data.track.id).r2_key;
+  const file = key.slice("tracks/".length);
+  const slug = env.DB.raw.prepare("SELECT slug FROM artists WHERE id = ?").get(artist.id).slug;
+  const visitor = { origin: null };
+  const html = async path => {
+    const result = await call(env, path, visitor);
+    return { ...result, body: await result.response.text() };
+  };
+
+  // Draft: no page, no extract, no cover, no artist track list.
+  assert.equal((await html(`/t/${file}`)).status, 404);
+  assert.equal((await call(env, `/api/public/preview/${file}`, visitor)).status, 404);
+  assert.equal((await call(env, `/api/public/cover/${release.id}`, visitor)).status, 404);
+  assert.doesNotMatch((await html(`/a/${slug}`)).body, new RegExp(file));
+
+  await call(env, `/api/studio/releases/${release.id}/submit`, { method: "POST", cookie: owner.cookie, body: {} });
+
+  const page = await html(`/t/${file}`);
+  assert.equal(page.status, 200);
+  assert.match(page.headers.get("Content-Type"), /text\/html/);
+  assert.match(page.headers.get("Content-Security-Policy"), /frame-ancestors 'none'/);
+  assert.equal(page.headers.get("X-Frame-Options"), "DENY");
+  assert.match(page.body, /<meta property="og:title" content="Titre &quot;&lt;script&gt;alert\(1\)&lt;\/script&gt;&quot; — Noura &lt;Partage&gt; \| MrMusify">/);
+  assert.doesNotMatch(page.body, /<script>alert/, "titles are escaped");
+  assert.match(page.body, new RegExp(`og:image" content="${ORIGIN}/api/public/cover/${release.id}"`));
+  assert.match(page.body, new RegExp(`/api/public/preview/${file}`));
+  assert.match(page.body, new RegExp(`href="/a/${slug}"`));
+  assert.match(page.body, /\?track=tracks%2F/);
+
+  // Extract and cover are open to visitors; the full file still needs an account.
+  const preview = await call(env, `/api/public/preview/${file}`, visitor);
+  assert.equal(preview.status, 200);
+  assert.equal((await call(env, `/api/public/preview/${file}`, { ...visitor, headers: { Range: "bytes=1-2" } })).status, 206);
+  assert.equal((await call(env, `/api/public/cover/${release.id}`, visitor)).status, 200);
+  assert.equal((await call(env, `/api/audio/${key}`, visitor)).status, 401);
+  assert.equal((await call(env, `/api/public/unknown`, visitor)).status, 404);
+
+  const artistPage = await html(`/a/${slug}`);
+  assert.equal(artistPage.status, 200);
+  assert.match(artistPage.body, /Noura &lt;Partage&gt;/);
+  assert.match(artistPage.body, new RegExp(`href="/t/${file}"`));
+  assert.equal((await html("/a/inconnu")).status, 404);
+  assert.equal((await html("/a/..%2Fetc")).status, 404);
+
+  // Admin uploads have a page too (default image); odd file names are refused.
+  env.MUSIC_STORE.seed("tracks/11111111-2222-4333-8444-555555555555.mp3", [1, 2, 3], { title: "Titre admin", artist: "Artiste admin" });
+  const adminPage = await html("/t/11111111-2222-4333-8444-555555555555.mp3");
+  assert.equal(adminPage.status, 200);
+  assert.match(adminPage.body, /og-default\.jpg/);
+  env.MUSIC_STORE.seed("tracks/legacy.mp3", [1], { title: "Ancien" });
+  assert.equal((await html("/t/legacy.mp3")).status, 404);
+
+  // Archiving takes the page, the extract and the cover down again.
+  await call(env, `/api/studio/releases/${release.id}/archive`, { method: "POST", cookie: owner.cookie, body: {} });
+  assert.equal((await html(`/t/${file}`)).status, 404);
+  assert.equal((await call(env, `/api/public/preview/${file}`, visitor)).status, 404);
+  assert.equal((await call(env, `/api/public/cover/${release.id}`, visitor)).status, 404);
+});
+
+test("share extract keeps about 30 seconds, never the whole of a long file", () => {
+  const object = size => ({ size });
+  // 4-minute MP3 of 8 MB with a known duration: 30/240 of the file.
+  assert.equal(previewLength({ file: "a.mp3", object: object(8_000_000), durationSeconds: 240 }), 1_000_000);
+  // Unknown duration: 30 s at 192 kbit/s, or CD-quality for WAV.
+  assert.equal(previewLength({ file: "a.mp3", object: object(8_000_000), durationSeconds: null }), 720_000);
+  assert.equal(previewLength({ file: "a.wav", object: object(50_000_000), durationSeconds: null }), 5_292_000);
+  // A short file is served whole.
+  assert.equal(previewLength({ file: "a.mp3", object: object(5), durationSeconds: null }), 5);
 });

@@ -1197,3 +1197,6 @@ button,input,select,textarea{font-family:var(--mm-font)}
  .mm-admin-mobile{display:block;flex:0 0 auto;padding:8px 12px;border:1px solid #505050;border-radius:999px;background:transparent;color:#fff;font:inherit;font-size:12px;font-weight:700;white-space:nowrap;cursor:pointer}
  .mm-admin-mobile.active{border-color:var(--mm-accent-hi,#3ddc97);color:var(--mm-accent-hi,#3ddc97)}
 }
+
+.mm-share-url{margin:6px 0 10px;font-size:14px;font-weight:700;word-break:break-all}
+.mm-share-url a{color:#3ddc97}

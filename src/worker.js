@@ -6,6 +6,7 @@ import { handleAdmin, requireUploadToken, metadataHeader } from "./server/admin.
 import { handleMonetisation, runPayoutCycle } from "./server/monetisation.js";
 import { handleDistribution } from "./server/distribution.js";
 import { handlePayouts } from "./server/payouts.js";
+import { handleShare } from "./server/share.js";
 
 function safeKey(key) {
   return key.startsWith("tracks/") && !key.includes("..") && !key.startsWith("/");
@@ -36,7 +37,8 @@ async function publishedStudioTracks(env, keys) {
     for (let offset = 0; offset < keys.length; offset += 90) {
       const chunk = keys.slice(offset, offset + 90);
       const { results } = await env.DB.prepare(
-        `SELECT t.r2_key, t.title, t.genre, t.language, t.track_number, t.explicit_content,
+        `SELECT t.r2_key, t.title, t.genre, t.language, t.track_number, t.explicit_content, t.duration_seconds,
+                ar.slug AS artist_slug,
                 al.title AS album, al.published_at, al.id AS release_id, al.cover_key,
                 ar.display_name, ar.city, ar.biography, ar.instagram_url, ar.youtube_url, ar.verified
            FROM tracks t
@@ -208,6 +210,12 @@ async function route(request, env, url) {
   const authResponse = await handleAuth(request, env, url);
   if (authResponse) return authResponse;
 
+  // Share-page extract (30 s) and published covers: open to visitors.
+  if (url.pathname.startsWith("/api/public/")) {
+    const shared = await handleShare(request, env, url, { publishedStudioTracks });
+    return shared || json({ error: "Route API introuvable." }, 404);
+  }
+
   // Members only: once accounts are on, every other API route (catalogue,
   // audio, ads, Studio, admin) needs a signed-in, verified account.
   if (accountsEnabled(env) && !(await getSession(request, env))) {
@@ -264,6 +272,15 @@ export default {
     if (url.hostname.startsWith("www.") && (request.method === "GET" || request.method === "HEAD")) {
       url.hostname = url.hostname.slice(4);
       return Response.redirect(url.toString(), 301);
+    }
+    if (/^\/[ta]\//.test(url.pathname)) {
+      // Public share pages (see wrangler.jsonc run_worker_first).
+      try {
+        const shared = await handleShare(request, env, url, { publishedStudioTracks });
+        if (shared) return withSecurityHeaders(shared);
+      } catch (error) {
+        return withSecurityHeaders(errorResponse(error));
+      }
     }
     if (!url.pathname.startsWith("/api/")) {
       return env.ASSETS.fetch(request);

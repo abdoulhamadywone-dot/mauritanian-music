@@ -1,0 +1,30 @@
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;background:#000;color:#fff;font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+body{background:radial-gradient(120% 70% at 50% 0%,#00a95c55 0%,#000 60%)}
+.share{max-width:520px;margin:0 auto;padding:28px 18px 40px;display:grid;gap:22px}
+.share-logo{display:flex;align-items:center;gap:10px;color:#fff;text-decoration:none;font-size:12px;font-weight:800;letter-spacing:2px;line-height:1.1}
+.share-logo b{color:#ffc400}
+.share-logo-mark{display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:#00a95c;color:#000;font-size:20px;font-weight:900}
+.share-card{background:#121212;border:1px solid #262626;border-radius:20px;padding:22px;display:grid;gap:10px}
+.share-cover{width:100%;aspect-ratio:1;object-fit:cover;border-radius:14px;background:linear-gradient(135deg,#00a95c,#ffc400)}
+.share-cover-empty{display:grid;place-items:center;font-size:96px;color:#000}
+.share-avatar{width:110px;height:110px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(135deg,#00a95c,#ffc400);color:#000;font-size:52px;font-weight:900}
+.share-kicker{margin:6px 0 0;color:#3ddc97;font-size:11px;font-weight:800;letter-spacing:2px}
+.share h1{margin:0;font-size:34px;line-height:1.05;letter-spacing:-1px}
+.share-artist{margin:0;font-size:17px;font-weight:700}
+.share-artist a,.share-links a{color:#fff}
+.share-meta,.share-note,.share-small,.share-foot{margin:0;color:#a7a7a7;font-size:13px}
+.share-bio{margin:0;color:#d6d6d6;font-size:14px;line-height:1.5;white-space:pre-line}
+.share-player{display:grid;gap:6px;margin-top:6px}
+.share-player audio{width:100%}
+.share-cta{display:block;margin-top:8px;padding:15px 18px;border-radius:999px;background:#00a95c;color:#000;text-align:center;font-weight:800;font-size:16px;text-decoration:none}
+.share-cta:hover{background:#3ddc97}
+.share-small{text-align:center}
+.share-tracks{margin:6px 0 0;padding:0;list-style:none;display:grid;gap:6px;counter-reset:t}
+.share-tracks li{counter-increment:t}
+.share-tracks a{display:grid;grid-template-columns:28px 1fr;align-items:center;padding:10px 12px;border-radius:12px;background:#1c1c1c;color:#fff;text-decoration:none}
+.share-tracks a::before{content:counter(t);grid-row:span 2;color:#a7a7a7}
+.share-tracks small{color:#a7a7a7}
+.share-links{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 0}
+.share-links a{padding:7px 12px;border:1px solid #3a3a3a;border-radius:999px;font-size:13px;text-decoration:none}
+.share-foot{text-align:center}

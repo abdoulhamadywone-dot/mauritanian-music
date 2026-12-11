@@ -416,6 +416,19 @@ function payoutCard() {
   </section>`;
 }
 
+function publicArtistUrl(artist) {
+  return `${location.origin}/a/${encodeURIComponent(artist.slug)}`;
+}
+function shareCard(artist) {
+  if (!artist.slug) return "";
+  const url = publicArtistUrl(artist);
+  return `<section class="mm-studio-card mm-share-card">
+    <div class="mm-studio-card-head"><h3>Ton lien public</h3></div>
+    <p class="mm-studio-muted">Mets ce lien dans ta bio Instagram, TikTok ou WhatsApp. Tout le monde peut l’ouvrir, même sans compte : ton profil, tes morceaux publiés et un extrait de 30 secondes.</p>
+    <p class="mm-share-url"><a href="${escapeHtml(url)}" target="_blank" rel="noopener">${escapeHtml(url.replace(/^https?:\/\//, ""))}</a></p>
+    <button class="mm-secondary" type="button" data-action="copy-artist-link">Copier le lien</button>
+  </section>`;
+}
 function artistView() {
   const { artist, members, invitations, verification } = studio.artist;
   const isOwner = artist.role === "owner";
@@ -435,6 +448,7 @@ function artistView() {
           <button class="mm-secondary" type="submit">Demander la vérification</button>
         </form>`;
   return `${header(`${escapeHtml(artist.displayName)}${artist.verified ? ' <span class="mm-verified" title="Profil vérifié">✓</span>' : ""}`, `${ROLE_LABELS[artist.role]} de ce profil.`)}
+  ${shareCard(artist)}
   ${earningsBlock(studio.earnings)}
   ${payoutCard()}
   <div class="mm-studio-columns">
@@ -886,6 +900,20 @@ const ACTION_HANDLERS = {
     await api(`/api/studio/artists/${studio.artistId}/members/${button.dataset.userId}`, { method: "DELETE" });
     setNotice("success", self ? "Tu as quitté l'équipe." : "Membre retiré.");
     await (self ? go("dashboard", { keepNotice: true }) : go("artist", { keepNotice: true }));
+  },
+  async "copy-artist-link"() {
+    const url = publicArtistUrl(studio.artist.artist);
+    if (navigator.share) {
+      try { await navigator.share({ title: studio.artist.artist.displayName, url }); return; } catch (error) { if (error?.name === "AbortError") return; }
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      setNotice("success", "Lien copié. Colle-le où tu veux.");
+    } catch {
+      prompt("Copie ce lien :", url);
+      return;
+    }
+    render();
   },
   async "delete-payout-method"() {
     if (!confirm("Supprimer ce moyen de paiement ? Tes revenus restent sur ton solde.")) return;

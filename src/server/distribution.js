@@ -253,7 +253,7 @@ async function uploadCover(request, env, releaseId) {
   return getDistribution(request, env, releaseId);
 }
 
-async function serveCover(env, release, cacheControl) {
+export async function serveCover(env, release, cacheControl) {
   if (!release?.cover_key) return json({ error: "Pochette introuvable." }, 404);
   const object = await env.MUSIC_STORE.get(release.cover_key);
   if (!object) return json({ error: "Pochette introuvable." }, 404);

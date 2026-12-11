@@ -649,10 +649,12 @@ function deletePlaylist() {
 async function shareTrack(id) {
   const track = state.tracks.find(item => String(trackId(item)) === String(id));
   if (!track) return;
-  const url = new URL(location.href);
-  url.hash = "";
-  url.search = "";
-  url.searchParams.set("track", String(trackId(track)));
+  // Public page with a WhatsApp preview and a 30-second extract
+  // (src/server/share.js); older keys fall back to the in-app link.
+  const key = String(trackId(track));
+  const url = new URL(location.origin);
+  if (/^tracks\/[0-9a-f-]{36}\.[a-z0-9]+$/.test(key)) url.pathname = `/t/${key.slice("tracks/".length)}`;
+  else url.searchParams.set("track", key);
   const shareData = { title: `${track.title} — ${track.artist || "MrMusify"}`, text: `Écoute ${track.title} sur MrMusify.`, url: url.toString() };
   try {
     if (navigator.share) {
