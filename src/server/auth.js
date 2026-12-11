@@ -7,6 +7,7 @@ import {
 import { hashPassword, verifyPassword, randomToken, hashToken, isWellFormedToken } from "./crypto.js";
 import { rateLimit } from "./ratelimit.js";
 import { emailConfigured, sendEmail, appOrigin } from "./email.js";
+import { googleStart, googleCallback, oauthProviders } from "./oauth.js";
 
 const SESSION_DAYS = 30;
 const SESSION_MS = SESSION_DAYS * 86400 * 1000;
@@ -204,6 +205,7 @@ async function session(request, env) {
   return json({
     accountsEnabled: accountsEnabled(env),
     registrationOpen: registrationOpen(env),
+    providers: accountsEnabled(env) ? oauthProviders(env) : [],
     user: current ? publicUser(current.user) : null
   });
 }
@@ -314,7 +316,11 @@ const ROUTES = {
   "POST /api/auth/resend-verification": resendVerification,
   "POST /api/auth/forgot-password": forgotPassword,
   "POST /api/auth/reset-password": resetPassword,
-  "POST /api/auth/change-password": changePassword
+  "POST /api/auth/change-password": changePassword,
+  "GET /api/auth/oauth/google/start": (request, env) => googleStart(request, env, { assertAccountsEnabled }),
+  "GET /api/auth/oauth/google/callback": (request, env) => googleCallback(request, env, {
+    assertAccountsEnabled, registrationOpen, normalizeEmail, audit, createSession
+  })
 };
 
 export async function handleAuth(request, env, url) {
