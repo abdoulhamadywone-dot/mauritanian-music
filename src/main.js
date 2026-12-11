@@ -329,6 +329,7 @@ function renderHome() {
         <div class="mm-history"><button aria-label="Retour" onclick="history.back()">‹</button><button aria-label="Avancer" onclick="history.forward()">›</button></div>
         <label class="mm-search"><span>⌕</span><input id="mm-search-input" type="search" placeholder="Que veux-tu écouter ?" value="${escapeHtml(state.query)}"></label>
         <button class="mm-admin-pill" data-page="studio">Studio Artiste ↗</button>
+        ${canSeeAdmin() ? `<button class="mm-admin-mobile ${state.page === "admin" ? "active" : ""}" data-page="admin" aria-label="${treasurerOnly() ? "Paiements" : "Administration"}">${treasurerOnly() ? "Paiements" : "Admin"}</button>` : ""}
       </header>
       ${state.catalogueError ? `<div class="mm-catalogue-error" role="alert"><div><strong>Connexion au catalogue impossible.</strong><p>Vérifie ta connexion Internet puis réessaie.</p></div><button type="button" data-retry-catalogue>Réessayer</button></div>` : ""}
       ${BANNER_PAGES.has(state.page) ? `<div id="mm-ad-banner-slot">${state.bannerPage === state.page ? bannerMarkup(state.banner) : ""}</div>` : ""}
