@@ -317,6 +317,9 @@ export async function renderRevenuePanel(host, ctx, month = currentMonth()) {
 
 export async function renderPayoutsPanel(host, ctx) {
   const { escapeHtml, api } = ctx;
+  // The admin uses the upload key; a treasurer uses their own signed-in account.
+  const treasury = ctx.mode === "treasury";
+  const base = treasury ? "/api/treasury/payouts" : "/api/admin/payouts";
   host.innerHTML = `<section class="mm-admin-card">
     <div class="mm-admin-library-head">
       <h2>Paiements aux artistes</h2>
@@ -324,8 +327,18 @@ export async function renderPayoutsPanel(host, ctx) {
     </div>
     <p class="mm-admin-status" data-status role="status"></p>
     <div data-due><p class="mm-admin-empty">Chargement…</p></div>
-  </section>`;
+  </section>
+  ${treasury ? "" : `<section class="mm-admin-card">
+    <h2>Trésoriers</h2>
+    <p class="mm-admin-hint">Un trésorier peut payer les artistes avec son propre compte MrMusify, sans la clé d’administration : il ne voit que cette liste, doit saisir la référence de chaque transaction et ne peut pas payer plus que le solde dû. Il reçoit aussi la liste mensuelle et le rappel par e-mail.</p>
+    <div data-treasurers><p class="mm-admin-empty">Chargement…</p></div>
+    <form class="mm-admin-treasurer-form" data-treasurer-form>
+      <label class="mm-field">Adresse e-mail du compte MrMusify<input name="email" type="email" maxlength="254" required placeholder="prenom@exemple.mr" /></label>
+      <button class="mm-primary" type="submit">Nommer trésorier</button>
+    </form>
+  </section>`}`;
   const target = host.querySelector("[data-due]");
+  const treasurersTarget = host.querySelector("[data-treasurers]");
   let due = null;
   let payingKey = "";
 
@@ -338,7 +351,7 @@ export async function renderPayoutsPanel(host, ctx) {
         <div class="mm-due-main">
           <strong>${escapeHtml(row.artistName || "Artiste")}</strong>
           ${row.payoutMethod
-            ? `<span class="mm-due-method">${escapeHtml(row.payoutMethod.providerLabel)} · <b>${escapeHtml(row.payoutMethod.phone)}</b> · ${escapeHtml(row.payoutMethod.holderName)}</span>`
+            ? `<span class="mm-due-method">${escapeHtml(row.payoutMethod.providerLabel)} · <b>${escapeHtml(row.payoutMethod.phone)}</b> · ${escapeHtml(row.payoutMethod.holderName)}</span>${row.payoutMethod.recentlyChanged ? `<span class="mm-due-missing">⚠ Compte modifié le ${escapeHtml(String(row.payoutMethod.updatedAt).slice(0, 10))} : confirme avec l’artiste avant de payer.</span>` : ""}`
             : `<span class="mm-due-missing">${row.artistKey.startsWith("artist:") ? "Aucun moyen de paiement renseigné dans le Studio" : "Artiste ajouté par l’admin : à payer hors Studio"}</span>`}
           <small>Gagné ${money(row.earnedMru)} · déjà payé ${money(row.paidMru)}${row.lastPaidAt ? ` (dernier paiement le ${escapeHtml(String(row.lastPaidAt).slice(0, 10))})` : ""}</small>
         </div>
@@ -366,7 +379,7 @@ export async function renderPayoutsPanel(host, ctx) {
 
   async function load() {
     try {
-      due = await api("/api/admin/payouts/due");
+      due = await api(`${base}/due`);
       draw();
     } catch (error) {
       target.innerHTML = `<p class="mm-admin-empty">${escapeHtml(error.message)}</p>`;
@@ -388,21 +401,52 @@ export async function renderPayoutsPanel(host, ctx) {
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }
 
-  host.addEventListener("click", event => {
+  function drawTreasurers(list) {
+    if (!treasurersTarget) return;
+    treasurersTarget.innerHTML = list.length
+      ? `<ul class="mm-treasurer-list">${list.map(person => `<li><span><strong>${escapeHtml(person.displayName)}</strong><small>${escapeHtml(person.email)} · depuis le ${escapeHtml(String(person.grantedAt).slice(0, 10))}</small></span><button class="mm-secondary" type="button" data-treasurer-remove="${escapeHtml(person.userId)}">Retirer</button></li>`).join("")}</ul>`
+      : '<p class="mm-admin-empty">Aucun trésorier pour l’instant.</p>';
+  }
+
+  async function loadTreasurers() {
+    if (!treasurersTarget) return;
+    try { drawTreasurers((await api("/api/admin/treasurers")).treasurers); }
+    catch (error) { treasurersTarget.innerHTML = `<p class="mm-admin-empty">${escapeHtml(error.message)}</p>`; }
+  }
+
+  host.addEventListener("click", async event => {
     const button = event.target.closest("button");
     if (!button) return;
     if (button.matches("[data-export]")) exportCsv();
     else if (button.dataset.pay) { payingKey = button.dataset.pay; draw(); }
     else if (button.matches("[data-pay-cancel]")) { payingKey = ""; draw(); }
+    else if (button.dataset.treasurerRemove) {
+      if (!window.confirm("Retirer le rôle de trésorier à cette personne ?")) return;
+      try { drawTreasurers((await api(`/api/admin/treasurers/${button.dataset.treasurerRemove}`, { method: "DELETE" })).treasurers); status(host, "Trésorier retiré.", "success"); }
+      catch (error) { status(host, error.message, "error"); }
+    }
   });
   host.addEventListener("submit", async event => {
+    const treasurerForm = event.target.closest("[data-treasurer-form]");
+    if (treasurerForm) {
+      event.preventDefault();
+      try {
+        const result = await api("/api/admin/treasurers", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: treasurerForm.elements.email.value }) });
+        drawTreasurers(result.treasurers);
+        treasurerForm.reset();
+        status(host, "Trésorier nommé.", "success");
+      } catch (error) {
+        status(host, error.message, "error");
+      }
+      return;
+    }
     const form = event.target.closest("[data-payout-form]");
     if (!form) return;
     event.preventDefault();
     const row = due.artists.find(item => item.artistKey === form.dataset.payoutForm);
     const values = Object.fromEntries(new FormData(form));
     try {
-      await api("/api/admin/payouts", {
+      await api(base, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ artistKey: row.artistKey, artistName: row.artistName || "Artiste", month: due.closedMonth, amountMru: Number(values.amount), method: values.method, reference: values.reference })
@@ -414,7 +458,7 @@ export async function renderPayoutsPanel(host, ctx) {
       status(host, error.message, "error");
     }
   });
-  await load();
+  await Promise.all([load(), loadTreasurers()]);
 }
 
 // ---------- listen statistics ----------

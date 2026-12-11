@@ -1079,3 +1079,66 @@ test("payouts: owner sets the mobile money account, admin pays the closed-month 
   // The owner can remove the account; nothing is left in the database.
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM artist_payout_methods").get().n, 0);
 });
+
+test("treasurer: pays artists with their own account, within the balance; monthly emails go out once", async () => {
+  const env = makeEnv();
+  const owner = await createVerifiedUser(env, "tresor-artiste@example.mr", "Owner");
+  const treasurer = await createVerifiedUser(env, "tresorier@example.mr", "Tréso");
+  const someone = await createVerifiedUser(env, "quelquun@example.mr", "Someone");
+  const artist = await createArtist(env, owner.cookie, "Ooleya Tresor Test");
+  await call(env, `/api/studio/artists/${artist.id}/payout-method`, { method: "PUT", cookie: owner.cookie, body: { provider: "sedad", phone: "46123456", holderName: "Ooleya" } });
+  const db = env.DB.raw;
+  const now = new Date();
+  const lastMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)).toISOString().slice(0, 7);
+  db.prepare("INSERT INTO ad_campaigns (id, advertiser, title, kind, media_key, media_type, price_mru, target_impressions) VALUES (?, 'Banque', 'Pub', 'audio', ?, 'audio/mpeg', 1000, 1000)")
+    .run("33333333-3333-3333-3333-333333333333", "ads/33333333-3333-3333-3333-333333333333.mp3");
+  db.prepare("INSERT INTO ad_impressions_daily (day, campaign_id, r2_key, artist_key, artist_name, impressions) VALUES (?, '33333333-3333-3333-3333-333333333333', 'tracks/t.mp3', ?, 'Ooleya Tresor Test', 1000)")
+    .run(`${lastMonth}-05`, `artist:${artist.id}`);
+
+  // Without the role, the treasury is closed.
+  assert.equal((await call(env, "/api/treasury/payouts/due", { origin: null, cookie: treasurer.cookie })).status, 403);
+  assert.equal((await call(env, "/api/treasury/payouts/due", { origin: null })).status, 401);
+
+  const admin = { origin: null, cookie: someone.cookie, headers: { Authorization: "Bearer admin-token" } };
+  assert.equal((await call(env, "/api/admin/treasurers", { ...admin, method: "POST", body: { email: "inconnu@example.mr" } })).status, 404);
+  const granted = await call(env, "/api/admin/treasurers", { ...admin, method: "POST", body: { email: "Tresorier@example.mr" } });
+  assert.equal(granted.status, 200);
+  assert.equal(granted.data.treasurers[0].email, treasurer.email);
+  assert.equal((await call(env, "/api/admin/treasurers", { origin: null, cookie: treasurer.cookie, method: "POST", body: { email: someone.email } })).status, 401, "a treasurer cannot name other treasurers");
+
+  const due = await call(env, "/api/treasury/payouts/due", { origin: null, cookie: treasurer.cookie });
+  assert.equal(due.status, 200);
+  const row = due.data.artists[0];
+  assert.equal(row.balanceMru, 600);
+  assert.equal(row.payoutMethod.recentlyChanged, true, "a just-set account is flagged");
+  assert.equal((await call(env, "/api/treasury/payouts", { origin: null, cookie: treasurer.cookie })).status, 404);
+
+  const pay = body => call(env, "/api/treasury/payouts", { method: "POST", cookie: treasurer.cookie, body: { artistKey: row.artistKey, artistName: row.artistName, month: due.data.closedMonth, method: "Sedad 46123456", ...body } });
+  assert.equal((await pay({ amountMru: 600, reference: "" })).status, 400, "the reference is required");
+  assert.equal((await pay({ amountMru: 601, reference: "TX-9" })).status, 400, "cannot pay more than the balance");
+  assert.equal((await call(env, "/api/treasury/payouts", { method: "POST", cookie: treasurer.cookie, origin: "https://evil.example", body: {} })).status, 403);
+  assert.equal((await pay({ amountMru: 600, reference: "TX-9" })).status, 201);
+  assert.equal(db.prepare("SELECT recorded_by_user_id AS who FROM artist_payouts").get().who, treasurer.id);
+  assert.equal((await pay({ amountMru: 1, reference: "TX-10" })).status, 400, "nothing left to pay");
+  assert.equal((await call(env, `/api/admin/payouts/${db.prepare("SELECT id FROM artist_payouts").get().id}`, { origin: null, cookie: treasurer.cookie, method: "DELETE" })).status, 401, "only the admin can cancel a payment");
+
+  // Monthly cycle: one list from the 5th, one reminder from the 12th, never twice.
+  db.prepare("DELETE FROM artist_payouts").run();
+  const { runPayoutCycle } = await import("../src/server/monetisation.js");
+  const day = d => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), d, 9));
+  const teamMails = () => outbox.filter(message => message.to[0] === treasurer.email && /Paiements des artistes|Rappel/.test(message.subject));
+  await runPayoutCycle(env, day(3));
+  assert.equal(teamMails().length, 0, "nothing before the 5th");
+  await runPayoutCycle(env, day(5));
+  await runPayoutCycle(env, day(6));
+  assert.equal(teamMails().length, 1, "the list is sent once");
+  assert.ok(teamMails()[0].subject.includes("600 MRU"));
+  await runPayoutCycle(env, day(12));
+  await runPayoutCycle(env, day(13));
+  assert.equal(teamMails().length, 2, "one reminder");
+  assert.ok(teamMails()[1].subject.startsWith("Rappel"));
+
+  // Removing the role closes the treasury again.
+  await call(env, `/api/admin/treasurers/${treasurer.id}`, { ...admin, method: "DELETE" });
+  assert.equal((await call(env, "/api/treasury/payouts/due", { origin: null, cookie: treasurer.cookie })).status, 403);
+});
