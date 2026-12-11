@@ -1,5 +1,6 @@
 import "./style.css";
 import { mountStudio, consumeAccountLinks, studioAccountsEnabled } from "./studio.js";
+import { mountAdmin, refreshAdmin } from "./admin.js";
 
 const state = {
   query: "",
@@ -116,6 +117,7 @@ function renderNav() {
       </div>
       <div class="mm-sidebar-bottom">
         <button class="mm-studio-link" data-page="studio">Studio Artiste ↗</button>
+        <button class="mm-studio-link mm-admin-link ${state.page === "admin" ? "active" : ""}" data-page="admin">Administration</button>
         <small>La musique de Mauritanie, partout.</small>
       </div>
     </div>
@@ -144,6 +146,9 @@ function renderArtistProfile() {
     (youtube ? '<a href="' + escapeHtml(youtube) + '" target="_blank" rel="noopener noreferrer">YouTube ↗</a>' : "") + '</div></div></section>' + albumSection;
 }
 function renderHome() {
+  // Keep #admin in the address bar only while the admin page is open.
+  if (state.page === "admin" && location.hash !== "#admin") history.replaceState(null, "", "#admin");
+  else if (state.page !== "admin" && location.hash === "#admin") history.replaceState(null, "", location.pathname + location.search);
   const all = state.tracks;
   let tracks = visibleTracks();
   let title = "Toute la musique";
@@ -270,6 +275,7 @@ function renderHome() {
   }
   const emptyCatalogueMarkup = `<div class="mm-empty mm-empty-small"><p>${emptyMessage}</p>${emptyAction}</div>`;
   const preservedStudio = document.querySelector("#mm-studio-root");
+  const preservedAdmin = document.querySelector("#mm-admin-root");
   app.innerHTML = `<div class="mm-app">
     ${renderNav()}
     <main class="mm-main mm-page-${escapeHtml(state.page)}">
@@ -280,6 +286,7 @@ function renderHome() {
       </header>
       ${state.catalogueError ? `<div class="mm-catalogue-error" role="alert"><div><strong>Connexion au catalogue impossible.</strong><p>Vérifie ta connexion Internet puis réessaie.</p></div><button type="button" data-retry-catalogue>Réessayer</button></div>` : ""}
       ${state.page === "studio" ? '<section id="mm-studio-root" class="mm-studio-root"></section>' : ""}
+      ${state.page === "admin" ? '<section id="mm-admin-root" class="mm-admin-root"></section>' : ""}
       ${state.page === "studio" && studioAccountsEnabled() === false ? studioPanel : ""}
       ${state.page === "accueil" && !state.query ? `<section class="mm-greeting">
         <div class="mm-chip-row"><button class="selected" data-page="accueil">Tout</button><button data-page="explorer">Musique</button><button data-page="artistes">Artistes</button><button data-page="bibliotheque">Favoris</button></div>
@@ -318,7 +325,7 @@ function renderHome() {
       </section>` : ""}
       ${state.page === "artiste" ? renderArtistProfile() : ""}
       ${state.page === "album" ? `<section class="mm-album-detail-head"><button data-page="artiste">← Retour au profil de ${escapeHtml(state.artistName)}</button><p class="mm-kicker">ALBUM / EP · ${escapeHtml(state.artistName)}</p><h1>${escapeHtml(state.albumName)}</h1></section>` : ""}
-      ${state.page === "studio" && studioAccountsEnabled() !== false ? "" : `<section class="mm-section mm-catalogue">${state.page === "studio" ? '<p class="mm-kicker">CATALOGUE DE L’ARTISTE</p>' : ""}
+      ${state.page === "admin" || (state.page === "studio" && studioAccountsEnabled() !== false) ? "" : `<section class="mm-section mm-catalogue">${state.page === "studio" ? '<p class="mm-kicker">CATALOGUE DE L’ARTISTE</p>' : ""}
         <div class="mm-section-head"><div><p class="mm-kicker">${state.page === "bibliotheque" ? "PERSONNEL" : "LE CATALOGUE"}</p><h2>${title}</h2><p class="mm-section-intro">${intro}</p></div>${state.page === "playlist" ? `<div class="mm-playlist-actions"><button data-rename-playlist>Renommer</button><button data-delete-playlist>Supprimer</button></div>` : state.page === "artiste" ? `<button class="mm-follow-artist ${state.followedArtists.includes(state.artistName) ? "following" : ""}" data-follow-artist aria-pressed="${state.followedArtists.includes(state.artistName) ? "true" : "false"}">${state.followedArtists.includes(state.artistName) ? "✓ Suivi" : "+ Suivre l’artiste"}</button>` : ""}</div>
         <div class="mm-filter-row">
           <div class="mm-filter-groups">
@@ -345,6 +352,13 @@ function renderHome() {
     onSessionChange: () => { if (state.page === "studio") renderHome(); },
     // A release was published or archived: refresh the public catalogue.
     onCatalogueChange: () => { loadTracks().then(renderHome); }
+  });
+  const adminSlot = document.querySelector("#mm-admin-root");
+  if (adminSlot && preservedAdmin) adminSlot.replaceWith(preservedAdmin);
+  else if (adminSlot) mountAdmin(adminSlot, {
+    getTracks: () => state.tracks,
+    onPlay: key => playTrack(key),
+    onCatalogueChange: () => { loadTracks().then(() => { renderHome(); refreshAdmin(); }); }
   });
   bindHomeEvents();
 }
@@ -687,75 +701,10 @@ async function retryCatalogue() {
   renderHome();
 }
 
-async function renderAdmin() {
-  app.innerHTML = `<div class="site-shell admin-shell"><header class="topbar"><a class="brand" href="#"><span class="brand-icon">M</span><span>MAURITANIAN<span class="brand-light">MUSIC</span></span></a><a class="login-button" href="#">← Retour au site</a></header>
-  <main class="admin-main"><p class="eyebrow">ESPACE DE GESTION</p><h1>Ajouter un <em>morceau.</em></h1><p class="hero-description">Envoie un fichier audio vers le stockage sécurisé de Mauritanian Music.</p>
-  <form id="upload-form" class="upload-form">
-    <label>Clé secrète de téléversement<input id="upload-token" type="password" autocomplete="off" placeholder="Saisis ton UPLOAD_TOKEN" required /><small>Cette clé n'est pas enregistrée sur le site. Ne la partage avec personne.</small></label>
-    <label>Titre du morceau<input id="track-title" type="text" maxlength="160" required /></label>
-    <label>Nom de l'artiste<input id="track-artist" type="text" maxlength="120" required /></label>
-    <label>Genre musical<input id="track-genre" type="text" maxlength="60" placeholder="Afro, traditionnel, rap..." /></label>
-    <label>Album / EP (facultatif)<input id="track-album" type="text" maxlength="120" placeholder="Nom de l’album ou de l’EP" /></label>
-    <label>Langue du morceau<input id="track-language" type="text" maxlength="40" placeholder="Pulaar, Hassaniya, Soninké, Wolof..." /></label>
-    <details class="artist-profile-fields"><summary>Informations du profil artiste (facultatif)</summary>
-      <label>Ville de l’artiste<input id="artist-city" type="text" maxlength="80" placeholder="Nouakchott, Nouadhibou, Kaédi..." /></label>
-      <label>Biographie courte<textarea id="artist-bio" maxlength="500" rows="3" placeholder="Présente l’artiste en quelques phrases."></textarea></label>
-      <label>Lien Instagram<input id="artist-instagram" type="url" maxlength="300" placeholder="https://instagram.com/..." /></label>
-      <label>Lien YouTube<input id="artist-youtube" type="url" maxlength="300" placeholder="https://youtube.com/..." /></label>
-      <small>Ces informations publiques seront affichées sur le profil de l’artiste associé au morceau.</small>
-    </details>
-    <label>Fichier audio<input id="track-file" type="file" accept="audio/*,.mp3,.m4a,.aac,.ogg,.wav,.flac,.webm" required /><small>MP3, M4A, AAC, OGG, WAV, FLAC ou WEBM. Maximum : 100 Mo.</small></label>
-    <button class="primary-button upload-submit" type="submit">Envoyer le morceau ↗</button><p id="upload-status" class="upload-status" role="status"></p>
-  </form><section class="admin-library"><div class="section-heading"><div><p class="eyebrow">STOCKAGE R2</p><h2>Morceaux publiés</h2></div></div><div id="admin-track-list" class="admin-track-list">Chargement…</div></section></main></div>`;
-  const form = document.querySelector("#upload-form");
-  const status = document.querySelector("#upload-status");
-  form.addEventListener("submit", async event => {
-    event.preventDefault();
-    const token = document.querySelector("#upload-token").value.trim();
-    const title = document.querySelector("#track-title").value.trim();
-    const artist = document.querySelector("#track-artist").value.trim();
-    const genre = document.querySelector("#track-genre").value.trim();
-    const album = document.querySelector("#track-album").value.trim();
-    const language = document.querySelector("#track-language").value.trim();
-    const artistCity = document.querySelector("#artist-city").value.trim();
-    const artistBio = document.querySelector("#artist-bio").value.trim();
-    const artistInstagram = document.querySelector("#artist-instagram").value.trim();
-    const artistYoutube = document.querySelector("#artist-youtube").value.trim();
-    const file = document.querySelector("#track-file").files[0];
-    if (!file) return;
-    if (file.size > 100 * 1024 * 1024 || !file.type.startsWith("audio/")) {
-      status.textContent = "Vérifie le format audio et la limite de 100 Mo.";
-      status.className = "upload-status error"; return;
-    }
-    const submit = form.querySelector("button[type=submit]");
-    submit.disabled = true; status.textContent = "Téléversement en cours…";
-    try {
-      const response = await fetch("/api/upload", { method:"POST", headers:{
-        "Authorization": `Bearer ${token}`, "Content-Type":file.type,
-        "X-Track-Title":title, "X-Track-Artist":artist, "X-Track-Genre":genre, "X-Track-Album":album, "X-Track-Language":language,
-        "X-Artist-City":artistCity, "X-Artist-Bio":artistBio, "X-Artist-Instagram":artistInstagram, "X-Artist-YouTube":artistYoutube
-      }, body:file });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.error || "L'envoi a échoué.");
-      status.textContent = "Morceau envoyé avec succès !";
-      status.className = "upload-status success";
-      form.reset(); await refreshAdminTracks();
-    } catch(error) { status.textContent = error.message; status.className = "upload-status error"; }
-    finally { submit.disabled = false; }
-  });
-  await refreshAdminTracks();
-}
-async function refreshAdminTracks() {
-  const list = document.querySelector("#admin-track-list");
-  if (!list) return;
-  try {
-    const tracks = await fetchAllTracks();
-    list.innerHTML = tracks.map(track => `<div class="admin-track"><div><strong>${escapeHtml(track.title)}</strong><span>${escapeHtml(track.artist)} · ${escapeHtml(track.genre)}</span></div></div>`).join("") || '<p class="empty-state">Aucun morceau publié.</p>';
-  } catch { list.textContent = "Impossible de charger les morceaux."; }
-}
 function render() {
-  if (location.hash === "#admin") renderAdmin();
-  else renderHome();
+  if (location.hash === "#admin") state.page = "admin";
+  else if (state.page === "admin") state.page = "accueil";
+  renderHome();
 }
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
@@ -767,8 +716,7 @@ if ("serviceWorker" in navigator) {
 window.addEventListener("hashchange", render);
 if (consumeAccountLinks()) state.page = "studio";
 loadTracks().then(() => {
-  if (location.hash === "#admin") return;
-  if (state.page === "studio") { renderHome(); return; }
+  if (state.page === "studio" || state.page === "admin") { renderHome(); refreshAdmin(); return; }
   const sharedTrackId = new URLSearchParams(location.search).get("track");
   const sharedTrack = sharedTrackId ? state.tracks.find(track => String(trackId(track)) === String(sharedTrackId)) : null;
   if (sharedTrack) {

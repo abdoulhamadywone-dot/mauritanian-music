@@ -2,6 +2,7 @@ import { json, errorResponse } from "./server/http.js";
 import { audioUrl, checkAudioUpload, extensionFor, serveAudioObject } from "./server/audio.js";
 import { handleAuth, accountsEnabled, registrationOpen } from "./server/auth.js";
 import { handleStudio, publishDueReleases } from "./server/studio.js";
+import { handleAdmin, requireUploadToken, metadataHeader } from "./server/admin.js";
 
 function safeKey(key) {
   return key.startsWith("tracks/") && !key.includes("..") && !key.startsWith("/");
@@ -92,6 +93,7 @@ async function listTracks(url, env) {
         artistBio: row.biography || "",
         artistInstagram: row.instagram_url || "",
         artistYoutube: row.youtube_url || "",
+        source: "studio",
         artistVerified: row.verified === 1,
         trackNumber: row.track_number,
         explicit: row.explicit_content === 1,
@@ -113,6 +115,7 @@ async function listTracks(url, env) {
       artistBio: metadata.artistBio || "",
       artistInstagram: metadata.artistInstagram || "",
       artistYoutube: metadata.artistYoutube || "",
+      source: "admin",
       contentType,
       size: object.size,
       uploaded: object.uploaded,
@@ -123,26 +126,20 @@ async function listTracks(url, env) {
 }
 
 async function adminUpload(request, env) {
-  const token = request.headers.get("Authorization") || "";
-  if (!env.UPLOAD_TOKEN) {
-    return json({ error: "La protection des téléversements n'est pas encore configurée." }, 503);
-  }
-  if (token !== `Bearer ${env.UPLOAD_TOKEN}`) {
-    return json({ error: "Accès refusé." }, 401);
-  }
+  await requireUploadToken(request, env);
 
   const audio = checkAudioUpload(request);
   if (audio.error) return audio.error;
 
-  const title = (request.headers.get("X-Track-Title") || "").trim().slice(0, 160);
-  const artist = (request.headers.get("X-Track-Artist") || "").trim().slice(0, 120);
-  const genre = (request.headers.get("X-Track-Genre") || "").trim().slice(0, 60);
-  const album = (request.headers.get("X-Track-Album") || "").trim().slice(0, 120);
-  const language = (request.headers.get("X-Track-Language") || "").trim().slice(0, 40);
-  const artistCity = (request.headers.get("X-Artist-City") || "").trim().slice(0, 80);
-  const artistBio = (request.headers.get("X-Artist-Bio") || "").trim().slice(0, 500);
-  const artistInstagram = (request.headers.get("X-Artist-Instagram") || "").trim().slice(0, 300);
-  const artistYoutube = (request.headers.get("X-Artist-YouTube") || "").trim().slice(0, 300);
+  const title = metadataHeader(request, "X-Track-Title", 160);
+  const artist = metadataHeader(request, "X-Track-Artist", 120);
+  const genre = metadataHeader(request, "X-Track-Genre", 60);
+  const album = metadataHeader(request, "X-Track-Album", 120);
+  const language = metadataHeader(request, "X-Track-Language", 40);
+  const artistCity = metadataHeader(request, "X-Artist-City", 80);
+  const artistBio = metadataHeader(request, "X-Artist-Bio", 500);
+  const artistInstagram = metadataHeader(request, "X-Artist-Instagram", 300);
+  const artistYoutube = metadataHeader(request, "X-Artist-YouTube", 300);
   if (!title || !artist) {
     return json({ error: "Le titre et le nom de l'artiste sont obligatoires." }, 400);
   }
@@ -213,6 +210,9 @@ async function route(request, env, url) {
 
   const studioResponse = await handleStudio(request, env, url);
   if (studioResponse) return studioResponse;
+
+  const adminResponse = await handleAdmin(request, env, url, { safeKey });
+  if (adminResponse) return adminResponse;
 
   if (url.pathname === "/api/tracks" && request.method === "GET") return listTracks(url, env);
   if (url.pathname === "/api/upload" && request.method === "POST") return adminUpload(request, env);
