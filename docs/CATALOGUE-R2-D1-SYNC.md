@@ -25,7 +25,7 @@ The current R2 metadata has artist and album names, not stable artist or album I
 ## Safe import requirements
 
 1. Use the intended D1 database bound as `DB`; do not point test scripts at production by default.
-2. Apply migrations 0001, 0002, and 0003 in order, exactly once, using the guarded manual GitHub Actions workflow after the development PR is merged and the Cloudflare secrets are configured.
+2. Apply migrations 0001 to 0004 in order, exactly once, using the guarded manual GitHub Actions workflow after the development PR is merged and the Cloudflare secrets are configured.
 3. Build a dry-run importer that paginates through the full R2 listing, reads custom metadata, and reports totals, missing metadata, duplicate normalized names, invalid values, and proposed artist/album mappings.
 4. Require an explicit confirmation before writing imported records.
 5. Use deterministic IDs or a durable mapping table so rerunning the importer is idempotent.

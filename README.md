@@ -17,7 +17,7 @@ Mauritanian Music est une plateforme de streaming pensée pour mettre en avant l
 - Pages artistes avec ville, biographie, réseaux sociaux, morceaux et albums renseignés dans les métadonnées.
 - Bibliothèque personnelle sur l'appareil : favoris, playlists, historique récent et artistes suivis. Le volume du lecteur est également mémorisé sur l'appareil.
 - Interface responsive avec navigation adaptée aux téléphones.
-- Espace Studio Artiste en aperçu en lecture seule, construit à partir du catalogue réel.
+- Comptes et Studio Artiste (désactivés par défaut, voir [l'activation](docs/ACCOUNTS-ACTIVATION.md)) : inscription avec confirmation de l'adresse e-mail, connexion, mot de passe oublié, profils d'artiste, sorties en brouillon, envoi de morceaux, écoute privée, publication immédiate ou programmée, archivage, équipe avec invitations d'éditeurs, et badge vérifié accordé par un administrateur. Tant que les comptes ne sont pas activés, le Studio reste un aperçu en lecture seule construit à partir du catalogue.
 - Installation possible comme application web progressive (PWA). Le mode hors ligne conserve uniquement l'enveloppe de l'application ; l'écoute et le catalogue nécessitent une connexion.
 
 ## Architecture
@@ -25,10 +25,11 @@ Mauritanian Music est une plateforme de streaming pensée pour mettre en avant l
 - **Frontend :** JavaScript natif, Vite et CSS.
 - **Application et API :** Cloudflare Worker.
 - **Fichiers audio :** Cloudflare R2, bucket `mauritanian-music-audio`.
-- **Données relationnelles en préparation :** Cloudflare D1, binding Worker `DB`.
-- **Tests :** Node.js test runner pour les routes Worker et Python standard library pour les migrations SQLite.
+- **Comptes, profils et sorties :** Cloudflare D1, binding Worker `DB` (code serveur dans `src/server/`).
+- **E-mails :** API Resend (confirmation, réinitialisation, invitations).
+- **Tests :** Node.js test runner pour les routes Worker, les comptes et le Studio (contre une vraie base SQLite construite à partir des migrations), et Python standard library pour les migrations.
 
-Le catalogue public et la lecture audio continuent d'utiliser R2. La déclaration D1 dans la branche de développement prépare la prochaine étape ; les migrations distantes et l'import du catalogue ne sont pas encore exécutés.
+Le catalogue public lit toujours R2. Un morceau envoyé depuis le Studio est stocké dans R2 avec la marque `source: studio` : il n'apparaît dans le catalogue et n'est lisible publiquement qu'une fois sa sortie publiée dans D1. Si D1 est indisponible, ces morceaux sont masqués, jamais exposés. Les morceaux téléversés par l'administrateur ne changent pas.
 
 ## Développement local
 
@@ -48,7 +49,7 @@ npm run build
 Vérifier le Worker et les migrations :
 
 ```bash
-node --test scripts/test-worker.test.mjs
+node --test scripts/test-worker.test.mjs scripts/test-accounts.test.mjs
 python3 scripts/test-migrations.py
 ```
 
@@ -61,19 +62,25 @@ La configuration Cloudflare se trouve dans `wrangler.jsonc`. Les noms de binding
 
 Le jeton d'administration des téléversements doit rester un secret Cloudflare Worker nommé `UPLOAD_TOKEN`. Ne jamais le placer dans le code frontend, dans Git ou dans un message.
 
-Les migrations D1 distantes disposent d'un workflow GitHub Actions manuel et protégé, documenté dans [docs/D1-SETUP.md](docs/D1-SETUP.md). Il ne doit être lancé qu'après fusion de la configuration, vérification du compte Cloudflare et ajout des secrets GitHub requis.
+Les migrations D1 distantes disposent d'un workflow GitHub Actions manuel et protégé, documenté dans [docs/D1-SETUP.md](docs/D1-SETUP.md). Les étapes complètes pour ouvrir les comptes (migrations, e-mails, premier administrateur) sont dans [docs/ACCOUNTS-ACTIVATION.md](docs/ACCOUNTS-ACTIVATION.md).
+
+Pour tester les comptes en local, crée un fichier `.dev.vars` (ignoré par Git) avec `ACCOUNTS_ENABLED=true`, applique les migrations avec `npx wrangler d1 migrations apply "Mauritanian Music DB" --local`, puis lance `npx wrangler dev`.
 
 ## Sécurité et limites actuelles
 
 - L'API de téléversement reste protégée par le secret administrateur existant.
-- Aucun compte artiste, système de connexion ou API de publication autonome n'est encore activé.
-- Le Studio Artiste est une prévisualisation en lecture seule, pas un système d'authentification.
-- Les favoris, playlists, suivis et l'historique sont stockés localement sur l'appareil.
+- Les comptes restent fermés tant que `ACCOUNTS_ENABLED` ne vaut pas `"true"` ; l'inscription exige en plus un service d'e-mails configuré.
+- Mots de passe hachés avec PBKDF2-SHA256 (100 000 itérations, sel aléatoire) ; seuls les hachages des jetons de session et des liens à usage unique sont stockés.
+- Sessions dans un cookie `__Host-` Secure, HttpOnly, SameSite=Lax ; toute modification exige la même origine et un corps JSON (protection CSRF).
+- Limitation du nombre d'essais côté serveur (inscription, connexion, réinitialisation, invitations, envois), réponses génériques qui ne révèlent pas si une adresse existe.
+- Chaque action du Studio vérifie l'appartenance à l'équipe de l'artiste dans D1 ; le badge vérifié n'est accordé que par un administrateur.
+- Les favoris, playlists, suivis et l'historique des auditeurs restent stockés localement sur l'appareil.
 - Les morceaux audio restent dans R2 ; les migrations D1 ne déplacent ni ne suppriment les fichiers.
 - Le service worker ne met jamais en cache les réponses `/api/*`.
 
 ## Documents du projet
 
+- [Activer les comptes et le Studio Artiste](docs/ACCOUNTS-ACTIVATION.md)
 - [Configuration D1 et migrations](docs/D1-SETUP.md)
 - [Contrat API comptes et espace artiste](docs/ACCOUNT-API-CONTRACT.md)
 - [Sécurité des comptes](docs/ACCOUNT-SECURITY.md)

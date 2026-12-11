@@ -1,0 +1,695 @@
+// Account, session, studio and authorization tests.
+// Runs the real Worker against an in-memory SQLite database built from the
+// D1 migrations (node:sqlite), an in-memory R2 fake and a mocked email API.
+// Run with: node --test scripts/
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import worker from "../src/worker.js";
+import { publishDueReleases } from "../src/server/studio.js";
+
+const ORIGIN = "https://music.example";
+const MIGRATIONS_DIR = new URL("../migrations/", import.meta.url);
+
+// ---------- D1 fake backed by SQLite ----------
+
+class D1Statement {
+  constructor(db, sql, params = []) { this.db = db; this.sql = sql; this.params = params; }
+  bind(...params) {
+    for (const value of params) if (value === undefined) throw new Error("D1_TYPE_ERROR: undefined bind value");
+    return new D1Statement(this.db, this.sql, params);
+  }
+  async first() { return this.db.prepare(this.sql).get(...this.params) ?? null; }
+  async all() { return { results: this.db.prepare(this.sql).all(...this.params) }; }
+  async run() { const info = this.db.prepare(this.sql).run(...this.params); return { meta: { changes: Number(info.changes) } }; }
+}
+
+function makeD1() {
+  const db = new DatabaseSync(":memory:");
+  db.exec("PRAGMA foreign_keys = ON");
+  for (const file of readdirSync(MIGRATIONS_DIR).filter(name => name.endsWith(".sql")).sort()) {
+    db.exec(readFileSync(new URL(file, MIGRATIONS_DIR), "utf8"));
+  }
+  return {
+    raw: db,
+    prepare: sql => new D1Statement(db, sql),
+    async batch(statements) {
+      db.exec("BEGIN");
+      try {
+        const results = [];
+        for (const statement of statements) results.push(await statement.run());
+        db.exec("COMMIT");
+        return results;
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+    }
+  };
+}
+
+// ---------- R2 fake ----------
+
+function makeR2() {
+  const objects = new Map();
+  const toObject = (key, data, customMetadata = {}, contentType = "audio/mpeg") => ({
+    key, size: data.byteLength, uploaded: new Date("2026-01-01T00:00:00.000Z"), customMetadata,
+    httpMetadata: { contentType }, httpEtag: '"etag"', data,
+    writeHttpMetadata(headers) { headers.set("Content-Type", contentType); }
+  });
+  return {
+    objects,
+    async list({ prefix = "", limit = 1000, cursor } = {}) {
+      const all = [...objects.values()].filter(object => object.key.startsWith(prefix)).sort((a, b) => a.key.localeCompare(b.key));
+      const offset = cursor ? Number(cursor) : 0;
+      const page = all.slice(offset, offset + limit);
+      const truncated = offset + page.length < all.length;
+      return { objects: page, truncated, cursor: truncated ? String(offset + page.length) : undefined };
+    },
+    async head(key) { return objects.get(key) || null; },
+    async get(key, options = {}) {
+      const object = objects.get(key);
+      if (!object) return null;
+      const range = options.range;
+      return { body: new Response(range ? object.data.slice(range.offset, range.offset + range.length) : object.data).body };
+    },
+    async put(key, body, options = {}) {
+      const data = new Uint8Array(await new Response(body).arrayBuffer());
+      objects.set(key, toObject(key, data, options.customMetadata, options.httpMetadata?.contentType));
+    },
+    async delete(key) { objects.delete(key); },
+    seed(key, bytes, metadata) { objects.set(key, toObject(key, new Uint8Array(bytes), metadata)); }
+  };
+}
+
+// ---------- email capture ----------
+
+const outbox = [];
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (input, init = {}) => {
+  const url = typeof input === "string" ? input : input.url;
+  if (url === "https://api.resend.com/emails") {
+    const message = JSON.parse(init.body);
+    assert.equal(init.headers.Authorization, "Bearer test-resend-key");
+    outbox.push(message);
+    return new Response(JSON.stringify({ id: "email" }), { status: 200 });
+  }
+  return realFetch(input, init);
+};
+
+function lastTokenFor(email, parameter) {
+  const message = [...outbox].reverse().find(item => item.to[0] === email && item.text.includes(`?${parameter}=`));
+  assert.ok(message, `expected an email with ${parameter} for ${email}`);
+  return decodeURIComponent(new RegExp(`\\?${parameter}=([^\\s&]+)`).exec(message.text)[1]);
+}
+
+// ---------- helpers ----------
+
+function makeEnv(overrides = {}) {
+  return {
+    DB: makeD1(),
+    MUSIC_STORE: makeR2(),
+    ASSETS: { fetch: async () => new Response("asset") },
+    UPLOAD_TOKEN: "admin-token",
+    ACCOUNTS_ENABLED: "true",
+    RESEND_API_KEY: "test-resend-key",
+    EMAIL_FROM: "Mauritanian Music <compte@music.example>",
+    APP_ORIGIN: ORIGIN,
+    ...overrides
+  };
+}
+
+let ipCounter = 0;
+async function call(env, path, { method = "GET", body, cookie, origin = ORIGIN, headers = {}, ip, raw } = {}) {
+  const finalHeaders = { "CF-Connecting-IP": ip || `10.0.${Math.floor(ipCounter / 250)}.${ipCounter++ % 250}`, ...headers };
+  if (origin) finalHeaders.Origin = origin;
+  if (cookie) finalHeaders.Cookie = cookie;
+  let payload = raw;
+  if (body !== undefined) {
+    finalHeaders["Content-Type"] ||= "application/json";
+    payload = JSON.stringify(body);
+  }
+  const response = await worker.fetch(new Request(ORIGIN + path, { method, headers: finalHeaders, body: payload }), env);
+  const type = response.headers.get("Content-Type") || "";
+  const data = type.includes("application/json") ? await response.json() : null;
+  return { status: response.status, data, headers: response.headers, response };
+}
+
+function cookieFrom(result) {
+  const header = result.headers.get("Set-Cookie");
+  assert.ok(header, "expected a Set-Cookie header");
+  return header.split(";")[0];
+}
+
+const PASSWORD = "un-mot-de-passe-solide";
+
+async function createVerifiedUser(env, email, displayName = "Utilisateur") {
+  const registered = await call(env, "/api/auth/register", { method: "POST", body: { email, password: PASSWORD, displayName } });
+  assert.equal(registered.status, 202);
+  const verified = await call(env, "/api/auth/verify-email", { method: "POST", body: { token: lastTokenFor(email.toLowerCase(), "verifier") } });
+  assert.equal(verified.status, 200);
+  const login = await call(env, "/api/auth/login", { method: "POST", body: { email, password: PASSWORD } });
+  assert.equal(login.status, 200);
+  const user = env.DB.raw.prepare("SELECT id FROM users WHERE email = ?").get(email.toLowerCase());
+  return { cookie: cookieFrom(login), id: user.id, email: email.toLowerCase() };
+}
+
+async function createArtist(env, cookie, displayName = "Noura Mint Seymali") {
+  const result = await call(env, "/api/studio/artists", { method: "POST", cookie, body: { displayName, city: "Nouakchott" } });
+  assert.equal(result.status, 201, JSON.stringify(result.data));
+  return result.data.artist;
+}
+
+async function createRelease(env, cookie, artistId, body = { title: "Tidinit", releaseType: "single" }) {
+  const result = await call(env, `/api/studio/artists/${artistId}/releases`, { method: "POST", cookie, body });
+  assert.equal(result.status, 201, JSON.stringify(result.data));
+  return result.data.release;
+}
+
+async function uploadTrack(env, cookie, releaseId, title = "Morceau", extraHeaders = {}) {
+  const bytes = new Uint8Array([1, 2, 3, 4, 5]);
+  const result = await call(env, `/api/studio/releases/${releaseId}/tracks`, {
+    method: "POST", cookie, raw: bytes,
+    headers: { "Content-Type": "audio/mpeg", "Content-Length": String(bytes.byteLength), "X-Track-Title": title, "X-Track-Language": "Hassaniya", ...extraHeaders }
+  });
+  return result;
+}
+
+async function catalogue(env) {
+  const result = await call(env, "/api/tracks", { origin: null });
+  assert.equal(result.status, 200);
+  return result.data.tracks;
+}
+
+// ---------- configuration ----------
+
+test("accounts stay disabled until explicitly enabled", async () => {
+  const env = makeEnv({ ACCOUNTS_ENABLED: undefined });
+  const session = await call(env, "/api/auth/session", { origin: null });
+  assert.deepEqual(session.data, { accountsEnabled: false, registrationOpen: false, user: null });
+  const register = await call(env, "/api/auth/register", { method: "POST", body: { email: "a@b.mr", password: PASSWORD, displayName: "Ab" } });
+  assert.equal(register.status, 503);
+  assert.equal((await call(env, "/api/studio/artists", { origin: null })).status, 503);
+});
+
+test("registration stays closed when email delivery is not configured", async () => {
+  const env = makeEnv({ RESEND_API_KEY: undefined });
+  const register = await call(env, "/api/auth/register", { method: "POST", body: { email: "a@b.mr", password: PASSWORD, displayName: "Ab" } });
+  assert.equal(register.status, 503);
+  assert.equal((await call(env, "/api/auth/session", { origin: null })).data.registrationOpen, false);
+});
+
+// ---------- registration and verification ----------
+
+test("registration normalizes email and never reveals existing accounts", async () => {
+  const env = makeEnv();
+  const before = outbox.length;
+  const first = await call(env, "/api/auth/register", { method: "POST", body: { email: "  Aicha@Example.MR ", password: PASSWORD, displayName: "Aïcha" } });
+  const duplicate = await call(env, "/api/auth/register", { method: "POST", body: { email: "aicha@example.mr", password: "autre-mot-de-passe", displayName: "Autre" } });
+  assert.equal(first.status, 202);
+  assert.deepEqual(duplicate.data, first.data);
+  assert.equal(duplicate.status, first.status);
+  assert.equal(outbox.length, before + 1, "only one verification email is sent");
+  const rows = env.DB.raw.prepare("SELECT email, status, password_hash FROM users").all();
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].email, "aicha@example.mr");
+  assert.equal(rows[0].status, "pending");
+  assert.match(rows[0].password_hash, /^pbkdf2-sha256\$100000\$/);
+  assert.ok(!rows[0].password_hash.includes(PASSWORD));
+  // Only token hashes are stored.
+  const token = lastTokenFor("aicha@example.mr", "verifier");
+  const stored = env.DB.raw.prepare("SELECT token_hash FROM email_verification_tokens").get();
+  assert.notEqual(stored.token_hash, token);
+});
+
+test("registration validates password and fields", async () => {
+  const env = makeEnv();
+  assert.equal((await call(env, "/api/auth/register", { method: "POST", body: { email: "x@y.mr", password: "court", displayName: "Xy" } })).status, 400);
+  assert.equal((await call(env, "/api/auth/register", { method: "POST", body: { email: "pas-un-email", password: PASSWORD, displayName: "Xy" } })).status, 400);
+  assert.equal((await call(env, "/api/auth/register", { method: "POST", body: { email: "x@y.mr", password: PASSWORD, displayName: "Xy", role: "admin" } })).status, 400);
+});
+
+test("unverified accounts cannot log in; verification tokens are single-use", async () => {
+  const env = makeEnv();
+  await call(env, "/api/auth/register", { method: "POST", body: { email: "moussa@example.mr", password: PASSWORD, displayName: "Moussa" } });
+  const early = await call(env, "/api/auth/login", { method: "POST", body: { email: "moussa@example.mr", password: PASSWORD } });
+  assert.equal(early.status, 403);
+  const token = lastTokenFor("moussa@example.mr", "verifier");
+  assert.equal((await call(env, "/api/auth/verify-email", { method: "POST", body: { token: "mauvais" } })).status, 400);
+  assert.equal((await call(env, "/api/auth/verify-email", { method: "POST", body: { token } })).status, 200);
+  assert.equal((await call(env, "/api/auth/verify-email", { method: "POST", body: { token } })).status, 400, "replay is rejected");
+  assert.equal((await call(env, "/api/auth/login", { method: "POST", body: { email: "moussa@example.mr", password: PASSWORD } })).status, 200);
+});
+
+test("expired verification tokens are rejected", async () => {
+  const env = makeEnv();
+  await call(env, "/api/auth/register", { method: "POST", body: { email: "exp@example.mr", password: PASSWORD, displayName: "Exp" } });
+  env.DB.raw.exec("UPDATE email_verification_tokens SET expires_at = '2000-01-01 00:00:00'");
+  const result = await call(env, "/api/auth/verify-email", { method: "POST", body: { token: lastTokenFor("exp@example.mr", "verifier") } });
+  assert.equal(result.status, 400);
+});
+
+// ---------- login and sessions ----------
+
+test("login failures are generic and sessions use hardened cookies", async () => {
+  const env = makeEnv();
+  await createVerifiedUser(env, "fatou@example.mr");
+  const wrong = await call(env, "/api/auth/login", { method: "POST", body: { email: "fatou@example.mr", password: "mauvais-mot-de-passe" } });
+  const unknown = await call(env, "/api/auth/login", { method: "POST", body: { email: "personne@example.mr", password: "mauvais-mot-de-passe" } });
+  assert.equal(wrong.status, 401);
+  assert.deepEqual(wrong.data, unknown.data);
+  const ok = await call(env, "/api/auth/login", { method: "POST", body: { email: "FATOU@example.mr", password: PASSWORD } });
+  const header = ok.headers.get("Set-Cookie");
+  assert.match(header, /^__Host-mm_session=[A-Za-z0-9_-]{43};/);
+  for (const attribute of ["Path=/", "Secure", "HttpOnly", "SameSite=Lax", "Max-Age="]) assert.ok(header.includes(attribute), attribute);
+  const session = await call(env, "/api/auth/session", { origin: null, cookie: cookieFrom(ok) });
+  assert.equal(session.data.user.email, "fatou@example.mr");
+  assert.equal(session.data.user.isPlatformAdmin, false);
+  assert.equal(JSON.stringify(session.data).includes("password"), false);
+});
+
+test("each login rotates to a new session token", async () => {
+  const env = makeEnv();
+  const user = await createVerifiedUser(env, "rotate@example.mr");
+  const again = await call(env, "/api/auth/login", { method: "POST", body: { email: user.email, password: PASSWORD } });
+  assert.notEqual(cookieFrom(again), user.cookie);
+});
+
+test("logout revokes the session server-side", async () => {
+  const env = makeEnv();
+  const user = await createVerifiedUser(env, "logout@example.mr");
+  const logout = await call(env, "/api/auth/logout", { method: "POST", cookie: user.cookie, body: {} });
+  assert.equal(logout.status, 200);
+  assert.match(logout.headers.get("Set-Cookie"), /Max-Age=0/);
+  assert.equal((await call(env, "/api/auth/session", { origin: null, cookie: user.cookie })).data.user, null);
+});
+
+test("expired sessions and suspended accounts are rejected", async () => {
+  const env = makeEnv();
+  const expired = await createVerifiedUser(env, "expire@example.mr");
+  env.DB.raw.prepare("UPDATE user_sessions SET expires_at = '2000-01-01 00:00:00' WHERE user_id = ?").run(expired.id);
+  assert.equal((await call(env, "/api/auth/session", { origin: null, cookie: expired.cookie })).data.user, null);
+
+  const suspended = await createVerifiedUser(env, "suspendu@example.mr");
+  env.DB.raw.prepare("UPDATE users SET status = 'suspended' WHERE id = ?").run(suspended.id);
+  assert.equal((await call(env, "/api/auth/session", { origin: null, cookie: suspended.cookie })).data.user, null);
+  assert.equal((await call(env, "/api/studio/artists", { origin: null, cookie: suspended.cookie })).status, 401);
+  assert.equal((await call(env, "/api/auth/login", { method: "POST", body: { email: suspended.email, password: PASSWORD } })).status, 401);
+});
+
+test("forged or malformed session cookies are ignored", async () => {
+  const env = makeEnv();
+  for (const cookie of ["__Host-mm_session=abc", "__Host-mm_session=' OR 1=1 --", "__Host-mm_session=" + "A".repeat(43)]) {
+    assert.equal((await call(env, "/api/auth/session", { origin: null, cookie })).data.user, null);
+  }
+});
+
+// ---------- CSRF, body limits and rate limits ----------
+
+test("every mutation requires a same-origin JSON request", async () => {
+  const env = makeEnv();
+  const user = await createVerifiedUser(env, "csrf@example.mr");
+  const artist = await createArtist(env, user.cookie);
+  const mutations = [
+    ["/api/auth/login", "POST"], ["/api/auth/logout", "POST"], ["/api/auth/register", "POST"],
+    ["/api/auth/change-password", "POST"], ["/api/studio/artists", "POST"],
+    [`/api/studio/artists/${artist.id}`, "PATCH"], [`/api/studio/artists/${artist.id}/releases`, "POST"]
+  ];
+  for (const [path, method] of mutations) {
+    const missing = await call(env, path, { method, cookie: user.cookie, origin: null, body: {} });
+    assert.equal(missing.status, 403, `${method} ${path} without Origin`);
+    const foreign = await call(env, path, { method, cookie: user.cookie, origin: "https://evil.example", body: {} });
+    assert.equal(foreign.status, 403, `${method} ${path} cross-origin`);
+  }
+  const form = await call(env, "/api/studio/artists", {
+    method: "POST", cookie: user.cookie, raw: "displayName=x", headers: { "Content-Type": "application/x-www-form-urlencoded" }
+  });
+  assert.equal(form.status, 415);
+});
+
+test("oversized and unexpected bodies are rejected", async () => {
+  const env = makeEnv();
+  const huge = await call(env, "/api/auth/login", { method: "POST", body: { email: "a@b.mr", password: "x".repeat(20000) } });
+  assert.equal(huge.status, 413);
+  const array = await call(env, "/api/auth/login", { method: "POST", raw: "[]", headers: { "Content-Type": "application/json" } });
+  assert.equal(array.status, 400);
+  const invalid = await call(env, "/api/auth/login", { method: "POST", raw: "{oops", headers: { "Content-Type": "application/json" } });
+  assert.equal(invalid.status, 400);
+});
+
+test("login is rate limited per IP address", async () => {
+  const env = makeEnv();
+  let last;
+  for (let attempt = 0; attempt < 21; attempt += 1) {
+    last = await call(env, "/api/auth/login", { method: "POST", ip: "203.0.113.9", body: { email: `x${attempt}@example.mr`, password: "mauvais-mot-de-passe" } });
+  }
+  assert.equal(last.status, 429);
+  assert.ok(Number(last.headers.get("Retry-After")) > 0);
+});
+
+test("login is rate limited per account across IP addresses", async () => {
+  const env = makeEnv();
+  let last;
+  for (let attempt = 0; attempt < 11; attempt += 1) {
+    last = await call(env, "/api/auth/login", { method: "POST", body: { email: "cible@example.mr", password: "mauvais-mot-de-passe" } });
+  }
+  assert.equal(last.status, 429);
+});
+
+// ---------- password reset and change ----------
+
+test("password reset is generic, single-use and revokes every session", async () => {
+  const env = makeEnv();
+  const user = await createVerifiedUser(env, "reset@example.mr");
+  const unknown = await call(env, "/api/auth/forgot-password", { method: "POST", body: { email: "inconnu@example.mr" } });
+  const known = await call(env, "/api/auth/forgot-password", { method: "POST", body: { email: user.email } });
+  assert.deepEqual(unknown.data, known.data);
+  const token = lastTokenFor(user.email, "reinitialiser");
+  const reset = await call(env, "/api/auth/reset-password", { method: "POST", body: { token, password: "nouveau-mot-de-passe" } });
+  assert.equal(reset.status, 200);
+  assert.equal((await call(env, "/api/auth/reset-password", { method: "POST", body: { token, password: "encore-un-autre-mdp" } })).status, 400);
+  assert.equal((await call(env, "/api/auth/session", { origin: null, cookie: user.cookie })).data.user, null);
+  assert.equal((await call(env, "/api/auth/login", { method: "POST", body: { email: user.email, password: PASSWORD } })).status, 401);
+  assert.equal((await call(env, "/api/auth/login", { method: "POST", body: { email: user.email, password: "nouveau-mot-de-passe" } })).status, 200);
+});
+
+test("expired reset tokens are rejected", async () => {
+  const env = makeEnv();
+  const user = await createVerifiedUser(env, "reset-exp@example.mr");
+  await call(env, "/api/auth/forgot-password", { method: "POST", body: { email: user.email } });
+  env.DB.raw.exec("UPDATE password_reset_tokens SET expires_at = '2000-01-01 00:00:00'");
+  const result = await call(env, "/api/auth/reset-password", { method: "POST", body: { token: lastTokenFor(user.email, "reinitialiser"), password: "nouveau-mot-de-passe" } });
+  assert.equal(result.status, 400);
+});
+
+test("change-password checks the current password and rotates sessions", async () => {
+  const env = makeEnv();
+  const user = await createVerifiedUser(env, "change@example.mr");
+  const otherDevice = cookieFrom(await call(env, "/api/auth/login", { method: "POST", body: { email: user.email, password: PASSWORD } }));
+  const wrong = await call(env, "/api/auth/change-password", { method: "POST", cookie: user.cookie, body: { currentPassword: "faux-mot-de-passe", newPassword: "nouveau-mot-de-passe" } });
+  assert.equal(wrong.status, 400);
+  const changed = await call(env, "/api/auth/change-password", { method: "POST", cookie: user.cookie, body: { currentPassword: PASSWORD, newPassword: "nouveau-mot-de-passe" } });
+  assert.equal(changed.status, 200);
+  const fresh = cookieFrom(changed);
+  assert.equal((await call(env, "/api/auth/session", { origin: null, cookie: user.cookie })).data.user, null);
+  assert.equal((await call(env, "/api/auth/session", { origin: null, cookie: otherDevice })).data.user, null);
+  assert.equal((await call(env, "/api/auth/session", { origin: null, cookie: fresh })).data.user.email, user.email);
+});
+
+// ---------- studio authorization ----------
+
+test("users cannot read or modify another user's artist, release or track", async () => {
+  const env = makeEnv();
+  const alice = await createVerifiedUser(env, "alice@example.mr");
+  const bob = await createVerifiedUser(env, "bob@example.mr");
+  const artist = await createArtist(env, alice.cookie);
+  const release = await createRelease(env, alice.cookie, artist.id);
+  const track = (await uploadTrack(env, alice.cookie, release.id)).data.track;
+
+  const attempts = [
+    ["GET", `/api/studio/artists/${artist.id}`],
+    ["PATCH", `/api/studio/artists/${artist.id}`, { biography: "piratage" }],
+    ["GET", `/api/studio/artists/${artist.id}/releases`],
+    ["POST", `/api/studio/artists/${artist.id}/releases`, { title: "X", releaseType: "single" }],
+    ["GET", `/api/studio/releases/${release.id}`],
+    ["PATCH", `/api/studio/releases/${release.id}`, { title: "X" }],
+    ["POST", `/api/studio/releases/${release.id}/submit`, {}],
+    ["DELETE", `/api/studio/releases/${release.id}`],
+    ["PATCH", `/api/studio/tracks/${track.id}`, { title: "X" }],
+    ["DELETE", `/api/studio/tracks/${track.id}`],
+    ["GET", `/api/studio/tracks/${track.id}/audio`],
+    ["POST", `/api/studio/artists/${artist.id}/invitations`, { email: "bob@example.mr" }],
+    ["POST", `/api/studio/artists/${artist.id}/verification-requests`, { evidenceUrl: "https://example.mr" }]
+  ];
+  for (const [method, path, body] of attempts) {
+    const result = await call(env, path, { method, cookie: bob.cookie, body: method === "GET" || method === "DELETE" ? undefined : body, origin: method === "GET" ? null : ORIGIN });
+    assert.equal(result.status, 404, `${method} ${path} must be hidden from another user`);
+  }
+  assert.deepEqual((await call(env, "/api/studio/artists", { origin: null, cookie: bob.cookie })).data.artists, []);
+  const unchanged = env.DB.raw.prepare("SELECT biography FROM artists WHERE id = ?").get(artist.id);
+  assert.equal(unchanged.biography, "");
+  // Anonymous access is refused.
+  assert.equal((await call(env, `/api/studio/artists/${artist.id}`, { origin: null })).status, 401);
+});
+
+test("invalid identifiers and injection payloads are handled safely", async () => {
+  const env = makeEnv();
+  const user = await createVerifiedUser(env, "inject@example.mr");
+  assert.equal((await call(env, "/api/studio/artists/1%20OR%201=1", { origin: null, cookie: user.cookie })).status, 404);
+  const payload = "Robert'); DROP TABLE artists; --";
+  const artist = await createArtist(env, user.cookie, payload);
+  assert.equal(artist.displayName, payload);
+  assert.ok(env.DB.raw.prepare("SELECT COUNT(*) AS n FROM artists").get().n === 1);
+  const badLink = await call(env, `/api/studio/artists/${artist.id}`, { method: "PATCH", cookie: user.cookie, body: { instagramUrl: "javascript:alert(1)" } });
+  assert.equal(badLink.status, 400);
+  const wrongHost = await call(env, `/api/studio/artists/${artist.id}`, { method: "PATCH", cookie: user.cookie, body: { youtubeUrl: "https://evil.example/watch" } });
+  assert.equal(wrongHost.status, 400);
+});
+
+// ---------- release lifecycle and public catalogue ----------
+
+test("drafts stay private; publishing exposes them; archiving hides them again", async () => {
+  const env = makeEnv();
+  env.MUSIC_STORE.seed("tracks/legacy.mp3", [9, 9], { title: "Ancien titre", artist: "Ancien artiste" });
+  const user = await createVerifiedUser(env, "artiste@example.mr");
+  const artist = await createArtist(env, user.cookie, "Ooleya Mint Amartichitt");
+  const release = await createRelease(env, user.cookie, artist.id, { title: "Sahel", releaseType: "ep" });
+  const first = await uploadTrack(env, user.cookie, release.id, "Premier");
+  const second = await uploadTrack(env, user.cookie, release.id, "Second");
+  assert.equal(first.status, 201);
+  assert.equal(second.data.track.trackNumber, 2);
+
+  // Draft: not in the catalogue and not playable publicly, but the owner can preview.
+  assert.deepEqual((await catalogue(env)).map(track => track.title), ["Ancien titre"]);
+  const key = env.DB.raw.prepare("SELECT r2_key FROM tracks WHERE id = ?").get(first.data.track.id).r2_key;
+  assert.equal((await call(env, "/api/audio/" + key, { origin: null })).status, 404);
+  assert.equal((await call(env, `/api/studio/tracks/${first.data.track.id}/audio`, { origin: null, cookie: user.cookie })).status, 200);
+
+  const published = await call(env, `/api/studio/releases/${release.id}/submit`, { method: "POST", cookie: user.cookie, body: {} });
+  assert.equal(published.status, 200, JSON.stringify(published.data));
+  assert.equal(published.data.release.status, "published");
+  const tracks = await catalogue(env);
+  const studioTrack = tracks.find(track => track.title === "Premier");
+  assert.equal(studioTrack.artist, "Ooleya Mint Amartichitt");
+  assert.equal(studioTrack.album, "Sahel");
+  assert.equal(studioTrack.language, "Hassaniya");
+  assert.equal((await call(env, studioTrack.url, { origin: null })).status, 200);
+  const ranged = await call(env, studioTrack.url, { origin: null, headers: { Range: "bytes=1-2" } });
+  assert.equal(ranged.status, 206);
+
+  // Profile edits are reflected in the public catalogue.
+  await call(env, `/api/studio/artists/${artist.id}`, { method: "PATCH", cookie: user.cookie, body: { city: "Atar" } });
+  assert.equal((await catalogue(env)).find(track => track.title === "Premier").artistCity, "Atar");
+
+  // Published releases are locked; archiving hides them.
+  assert.equal((await call(env, `/api/studio/releases/${release.id}`, { method: "PATCH", cookie: user.cookie, body: { title: "Autre" } })).status, 409);
+  assert.equal((await call(env, `/api/studio/tracks/${first.data.track.id}`, { method: "DELETE", cookie: user.cookie })).status, 409);
+  const archived = await call(env, `/api/studio/releases/${release.id}/archive`, { method: "POST", cookie: user.cookie, body: {} });
+  assert.equal(archived.data.release.status, "archived");
+  assert.deepEqual((await catalogue(env)).map(track => track.title), ["Ancien titre"]);
+  assert.equal((await call(env, studioTrack.url, { origin: null })).status, 404);
+  const restored = await call(env, `/api/studio/releases/${release.id}/restore`, { method: "POST", cookie: user.cookie, body: {} });
+  assert.equal(restored.data.release.status, "draft");
+});
+
+test("the catalogue fails closed for studio uploads when D1 is unavailable", async () => {
+  const env = makeEnv();
+  const user = await createVerifiedUser(env, "fail@example.mr");
+  const artist = await createArtist(env, user.cookie);
+  const release = await createRelease(env, user.cookie, artist.id);
+  await uploadTrack(env, user.cookie, release.id, "Titre");
+  await call(env, `/api/studio/releases/${release.id}/submit`, { method: "POST", cookie: user.cookie, body: {} });
+  env.MUSIC_STORE.seed("tracks/legacy.mp3", [1], { title: "Ancien", artist: "A" });
+  const brokenEnv = { ...env, DB: { prepare: () => { throw new Error("D1 offline"); } } };
+  const result = await call(brokenEnv, "/api/tracks", { origin: null });
+  assert.deepEqual(result.data.tracks.map(track => track.title), ["Ancien"]);
+});
+
+test("only allowed release transitions are accepted", async () => {
+  const env = makeEnv();
+  const user = await createVerifiedUser(env, "etat@example.mr");
+  const artist = await createArtist(env, user.cookie);
+  const release = await createRelease(env, user.cookie, artist.id);
+  for (const action of ["archive", "restore", "unschedule"]) {
+    assert.equal((await call(env, `/api/studio/releases/${release.id}/${action}`, { method: "POST", cookie: user.cookie, body: {} })).status, 409, action);
+  }
+  assert.equal((await call(env, `/api/studio/releases/${release.id}/submit`, { method: "POST", cookie: user.cookie, body: {} })).status, 400, "an empty release cannot be published");
+});
+
+test("release validation enforces track counts, numbering and codes", async () => {
+  const env = makeEnv();
+  const user = await createVerifiedUser(env, "valid@example.mr");
+  const artist = await createArtist(env, user.cookie);
+  const single = await createRelease(env, user.cookie, artist.id, { title: "Single", releaseType: "single" });
+  for (let index = 1; index <= 4; index += 1) await uploadTrack(env, user.cookie, single.id, `T${index}`);
+  const tooMany = await call(env, `/api/studio/releases/${single.id}/submit`, { method: "POST", cookie: user.cookie, body: {} });
+  assert.equal(tooMany.status, 400);
+
+  const gap = await createRelease(env, user.cookie, artist.id, { title: "Trou", releaseType: "single" });
+  await uploadTrack(env, user.cookie, gap.id, "Un", { "X-Track-Number": "2" });
+  assert.equal((await call(env, `/api/studio/releases/${gap.id}/submit`, { method: "POST", cookie: user.cookie, body: {} })).status, 400);
+
+  const isrcRelease = await createRelease(env, user.cookie, artist.id, { title: "ISRC", releaseType: "single" });
+  assert.equal((await uploadTrack(env, user.cookie, isrcRelease.id, "Bad", { "X-Track-Isrc": "123" })).status, 400);
+  assert.equal((await uploadTrack(env, user.cookie, isrcRelease.id, "Ok", { "X-Track-Isrc": "FR-AB1-24-00001" })).status, 201);
+  assert.equal((await uploadTrack(env, user.cookie, isrcRelease.id, "Dup", { "X-Track-Isrc": "FRAB12400001" })).status, 409);
+  const badUpc = await call(env, `/api/studio/releases/${isrcRelease.id}`, { method: "PATCH", cookie: user.cookie, body: { upc: "12AB" } });
+  assert.equal(badUpc.status, 400);
+  const badType = await call(env, `/api/studio/artists/${artist.id}/releases`, { method: "POST", cookie: user.cookie, body: { title: "X", releaseType: "mixtape" } });
+  assert.equal(badType.status, 400);
+  const badAudio = await call(env, `/api/studio/releases/${isrcRelease.id}/tracks`, {
+    method: "POST", cookie: user.cookie, raw: new Uint8Array([1]), headers: { "Content-Type": "text/html", "Content-Length": "1", "X-Track-Title": "x" }
+  });
+  assert.equal(badAudio.status, 415);
+});
+
+test("studio uploads accept URI-encoded titles in Arabic script", async () => {
+  const env = makeEnv();
+  const user = await createVerifiedUser(env, "arabe@example.mr");
+  const artist = await createArtist(env, user.cookie);
+  const release = await createRelease(env, user.cookie, artist.id);
+  const title = "أغنية من نواكشوط";
+  const result = await uploadTrack(env, user.cookie, release.id, encodeURIComponent(title), { "X-Metadata-Encoding": "uri", "X-Track-Language": encodeURIComponent("Ḥassāniya") });
+  assert.equal(result.status, 201);
+  assert.equal(result.data.track.title, title);
+  assert.equal(result.data.track.language, "Ḥassāniya");
+  const broken = await uploadTrack(env, user.cookie, release.id, "%E0%A4%A", { "X-Metadata-Encoding": "uri" });
+  assert.equal(broken.status, 400);
+});
+
+test("deleting a track renumbers the rest and removes its audio", async () => {
+  const env = makeEnv();
+  const user = await createVerifiedUser(env, "renum@example.mr");
+  const artist = await createArtist(env, user.cookie);
+  const release = await createRelease(env, user.cookie, artist.id, { title: "EP", releaseType: "ep" });
+  const one = (await uploadTrack(env, user.cookie, release.id, "Un")).data.track;
+  await uploadTrack(env, user.cookie, release.id, "Deux");
+  const objectsBefore = env.MUSIC_STORE.objects.size;
+  assert.equal((await call(env, `/api/studio/tracks/${one.id}`, { method: "DELETE", cookie: user.cookie })).status, 200);
+  assert.equal(env.MUSIC_STORE.objects.size, objectsBefore - 1);
+  const detail = await call(env, `/api/studio/releases/${release.id}`, { origin: null, cookie: user.cookie });
+  assert.deepEqual(detail.data.tracks.map(track => [track.title, track.trackNumber]), [["Deux", 1]]);
+});
+
+test("scheduled releases stay private until due and publish exactly once", async () => {
+  const env = makeEnv();
+  const user = await createVerifiedUser(env, "prog@example.mr");
+  const artist = await createArtist(env, user.cookie);
+  const release = await createRelease(env, user.cookie, artist.id);
+  await uploadTrack(env, user.cookie, release.id, "Bientôt");
+  const past = await call(env, `/api/studio/releases/${release.id}/submit`, { method: "POST", cookie: user.cookie, body: { publishAt: "2000-01-01T00:00:00Z" } });
+  assert.equal(past.status, 400, "a client-provided past date never publishes");
+  const future = new Date(Date.now() + 7 * 86400 * 1000).toISOString();
+  const scheduled = await call(env, `/api/studio/releases/${release.id}/submit`, { method: "POST", cookie: user.cookie, body: { publishAt: future } });
+  assert.equal(scheduled.data.release.status, "scheduled");
+  assert.equal(await publishDueReleases(env), 0);
+  assert.equal((await catalogue(env)).length, 0);
+
+  env.DB.raw.prepare("UPDATE albums SET scheduled_at = '2001-01-01 00:00:00' WHERE id = ?").run(release.id);
+  assert.equal(await publishDueReleases(env), 1);
+  assert.equal(await publishDueReleases(env), 0, "never published twice");
+  assert.equal((await catalogue(env)).length, 1);
+  const audits = env.DB.raw.prepare("SELECT COUNT(*) AS n FROM security_audit_log WHERE action = 'release.publish_scheduled'").get();
+  assert.equal(audits.n, 1);
+});
+
+test("a scheduled release can be cancelled back to draft", async () => {
+  const env = makeEnv();
+  const user = await createVerifiedUser(env, "annule@example.mr");
+  const artist = await createArtist(env, user.cookie);
+  const release = await createRelease(env, user.cookie, artist.id);
+  await uploadTrack(env, user.cookie, release.id, "Plus tard");
+  await call(env, `/api/studio/releases/${release.id}/submit`, { method: "POST", cookie: user.cookie, body: { publishAt: new Date(Date.now() + 86400 * 1000).toISOString() } });
+  const cancelled = await call(env, `/api/studio/releases/${release.id}/unschedule`, { method: "POST", cookie: user.cookie, body: {} });
+  assert.equal(cancelled.data.release.status, "draft");
+  assert.equal(cancelled.data.release.scheduledAt, null);
+});
+
+// ---------- team management ----------
+
+test("invitations are owner-only, bound to the invited email and single-use", async () => {
+  const env = makeEnv();
+  const owner = await createVerifiedUser(env, "owner@example.mr", "Owner");
+  const editor = await createVerifiedUser(env, "editor@example.mr", "Editor");
+  const stranger = await createVerifiedUser(env, "stranger@example.mr", "Stranger");
+  const artist = await createArtist(env, owner.cookie);
+
+  const invited = await call(env, `/api/studio/artists/${artist.id}/invitations`, { method: "POST", cookie: owner.cookie, body: { email: "Editor@example.mr" } });
+  assert.equal(invited.status, 201);
+  const token = lastTokenFor("editor@example.mr", "invitation");
+  const wrongUser = await call(env, "/api/studio/invitations/accept", { method: "POST", cookie: stranger.cookie, body: { token } });
+  assert.equal(wrongUser.status, 400);
+  const accepted = await call(env, "/api/studio/invitations/accept", { method: "POST", cookie: editor.cookie, body: { token } });
+  assert.equal(accepted.status, 200);
+  assert.equal((await call(env, "/api/studio/invitations/accept", { method: "POST", cookie: editor.cookie, body: { token } })).status, 400, "replay is rejected");
+
+  // Editors can edit the profile and releases...
+  assert.equal((await call(env, `/api/studio/artists/${artist.id}`, { method: "PATCH", cookie: editor.cookie, body: { biography: "Griotte" } })).status, 200);
+  await createRelease(env, editor.cookie, artist.id);
+  // ...but cannot invite or remove owners, and do not see emails.
+  assert.equal((await call(env, `/api/studio/artists/${artist.id}/invitations`, { method: "POST", cookie: editor.cookie, body: { email: "x@example.mr" } })).status, 403);
+  assert.equal((await call(env, `/api/studio/artists/${artist.id}/members/${owner.id}`, { method: "DELETE", cookie: editor.cookie })).status, 403);
+  const editorView = await call(env, `/api/studio/artists/${artist.id}`, { origin: null, cookie: editor.cookie });
+  assert.equal(editorView.data.members.find(member => member.userId === owner.id).email, undefined);
+  assert.deepEqual(editorView.data.invitations, []);
+
+  // The final owner cannot be removed, even by themselves.
+  assert.equal((await call(env, `/api/studio/artists/${artist.id}/members/${owner.id}`, { method: "DELETE", cookie: owner.cookie })).status, 409);
+  // The owner can remove the editor, who then loses access.
+  assert.equal((await call(env, `/api/studio/artists/${artist.id}/members/${editor.id}`, { method: "DELETE", cookie: owner.cookie })).status, 200);
+  assert.equal((await call(env, `/api/studio/artists/${artist.id}`, { origin: null, cookie: editor.cookie })).status, 404);
+});
+
+test("expired and revoked invitations cannot be accepted", async () => {
+  const env = makeEnv();
+  const owner = await createVerifiedUser(env, "owner2@example.mr");
+  const invitee = await createVerifiedUser(env, "invitee@example.mr");
+  const artist = await createArtist(env, owner.cookie);
+  await call(env, `/api/studio/artists/${artist.id}/invitations`, { method: "POST", cookie: owner.cookie, body: { email: invitee.email } });
+  env.DB.raw.exec("UPDATE artist_invites SET expires_at = '2000-01-01 00:00:00'");
+  assert.equal((await call(env, "/api/studio/invitations/accept", { method: "POST", cookie: invitee.cookie, body: { token: lastTokenFor(invitee.email, "invitation") } })).status, 400);
+
+  const second = await call(env, `/api/studio/artists/${artist.id}/invitations`, { method: "POST", cookie: owner.cookie, body: { email: invitee.email } });
+  const revoked = await call(env, `/api/studio/artists/${artist.id}/invitations/${second.data.invitation.id}`, { method: "DELETE", cookie: owner.cookie });
+  assert.equal(revoked.status, 200);
+  assert.equal((await call(env, "/api/studio/invitations/accept", { method: "POST", cookie: invitee.cookie, body: { token: lastTokenFor(invitee.email, "invitation") } })).status, 400);
+});
+
+// ---------- verification ----------
+
+test("verification is reviewed by platform administrators only", async () => {
+  const env = makeEnv();
+  const artistUser = await createVerifiedUser(env, "verif@example.mr");
+  const admin = await createVerifiedUser(env, "admin@example.mr");
+  env.DB.raw.prepare("UPDATE users SET is_platform_admin = 1 WHERE id = ?").run(admin.id);
+  const artist = await createArtist(env, artistUser.cookie, "Dimi");
+  const requested = await call(env, `/api/studio/artists/${artist.id}/verification-requests`, { method: "POST", cookie: artistUser.cookie, body: { evidenceUrl: "https://example.mr/presse" } });
+  assert.equal(requested.status, 201);
+  assert.equal((await call(env, `/api/studio/artists/${artist.id}/verification-requests`, { method: "POST", cookie: artistUser.cookie, body: { evidenceUrl: "https://example.mr/presse" } })).status, 409);
+
+  assert.equal((await call(env, "/api/admin/verification-requests", { origin: null, cookie: artistUser.cookie })).status, 403);
+  const selfReview = await call(env, `/api/admin/verification-requests/${requested.data.request.id}/review`, { method: "POST", cookie: artistUser.cookie, body: { decision: "approve" } });
+  assert.equal(selfReview.status, 403, "an artist can never approve their own verification");
+  assert.equal(env.DB.raw.prepare("SELECT verified FROM artists WHERE id = ?").get(artist.id).verified, 0);
+
+  const queue = await call(env, "/api/admin/verification-requests", { origin: null, cookie: admin.cookie });
+  assert.equal(queue.data.requests.length, 1);
+  const approved = await call(env, `/api/admin/verification-requests/${requested.data.request.id}/review`, { method: "POST", cookie: admin.cookie, body: { decision: "approve", note: "Presse vérifiée" } });
+  assert.equal(approved.status, 200);
+  assert.equal((await call(env, `/api/admin/verification-requests/${requested.data.request.id}/review`, { method: "POST", cookie: admin.cookie, body: { decision: "reject" } })).status, 404, "a request is reviewed once");
+  assert.equal(env.DB.raw.prepare("SELECT verified FROM artists WHERE id = ?").get(artist.id).verified, 1);
+  // The artist cannot rename a verified profile or set the flag themselves.
+  assert.equal((await call(env, `/api/studio/artists/${artist.id}`, { method: "PATCH", cookie: artistUser.cookie, body: { displayName: "Autre nom" } })).status, 409);
+  assert.equal((await call(env, `/api/studio/artists/${artist.id}`, { method: "PATCH", cookie: artistUser.cookie, body: { verified: true } })).status, 400);
+});
+
+test("sensitive actions are written to the audit log without secrets", async () => {
+  const env = makeEnv();
+  const user = await createVerifiedUser(env, "audit@example.mr");
+  await createArtist(env, user.cookie);
+  const actions = env.DB.raw.prepare("SELECT action FROM security_audit_log ORDER BY created_at").all().map(row => row.action);
+  for (const action of ["account.register", "account.verify_email", "account.login", "artist.create"]) assert.ok(actions.includes(action), action);
+  const dump = JSON.stringify(env.DB.raw.prepare("SELECT * FROM security_audit_log").all());
+  assert.equal(dump.includes(PASSWORD), false);
+});

@@ -73,7 +73,9 @@ test("health reports R2 and D1 configuration without exposing secrets", async ()
     service: "Mauritanian Music",
     r2Configured: true,
     d1Configured: true,
-    d1Connected: true
+    d1Connected: true,
+    accountsEnabled: false,
+    registrationOpen: false
   });
 });
 

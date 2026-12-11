@@ -1,6 +1,6 @@
 # Cloudflare D1 — Mauritanian Music
 
-This repository contains three ordered D1 migrations: catalogue/community (0001), identity/artist ownership (0002), and artist studio/releases (0003).
+This repository contains four ordered D1 migrations: catalogue/community (0001), identity/artist ownership (0002), artist studio/releases (0003), and account activation support (0004: rate limits, platform-administrator flag, invitation revocation, studio audio size and type).
 
 ## What the schema prepares
 
@@ -18,7 +18,7 @@ The schema is a data foundation, not an authentication system. Do not expose wri
 
 1. Create a Cloudflare D1 database for the Mauritanian Music Worker.
 2. Bind it in the Worker configuration using the binding name `DB` and the database ID supplied by Cloudflare.
-3. Apply migrations in numerical order: `0001_catalogue_and_community.sql`, `0002_identity_and_artist_ownership.sql`, then `0003_artist_studio_and_releases.sql`.
+3. Apply migrations in numerical order: `0001_catalogue_and_community.sql`, `0002_identity_and_artist_ownership.sql`, `0003_artist_studio_and_releases.sql`, then `0004_accounts_activation.sql`.
 4. Add server routes that use prepared statements and validate every input.
 5. Add authentication and ownership checks before enabling user-specific writes.
 
@@ -34,7 +34,7 @@ Run the repeatable SQLite schema and constraint checks with Python 3 (standard l
 python3 scripts/test-migrations.py
 ```
 
-This validates that all three migrations apply in order, expected tables exist, representative valid records can be inserted, invalid role/release/track values are rejected, non-empty ISRC values are unique, and artist deletion cascades to albums. This local check does not apply migrations to Cloudflare D1.
+This validates that all four migrations apply in order, expected tables exist, representative valid records can be inserted, invalid role/release/track values are rejected, non-empty ISRC values are unique, and artist deletion cascades to albums. This local check does not apply migrations to Cloudflare D1.
 
 ## Remote migration workflow
 

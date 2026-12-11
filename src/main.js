@@ -1,4 +1,5 @@
 import "./style.css";
+import { mountStudio, consumeAccountLinks, studioAccountsEnabled } from "./studio.js";
 
 const state = {
   query: "",
@@ -259,6 +260,7 @@ function renderHome() {
     emptyAction = '<button type="button" data-clear-filters>Effacer les filtres</button>';
   }
   const emptyCatalogueMarkup = `<div class="mm-empty mm-empty-small"><p>${emptyMessage}</p>${emptyAction}</div>`;
+  const preservedStudio = document.querySelector("#mm-studio-root");
   app.innerHTML = `<div class="mm-app">
     ${renderNav()}
     <main class="mm-main">
@@ -268,7 +270,8 @@ function renderHome() {
         <button class="mm-admin-pill" data-page="studio">Studio Artiste ↗</button>
       </header>
       ${state.catalogueError ? `<div class="mm-catalogue-error" role="alert"><div><strong>Connexion au catalogue impossible.</strong><p>Vérifie ta connexion Internet puis réessaie.</p></div><button type="button" data-retry-catalogue>Réessayer</button></div>` : ""}
-      ${state.page === "studio" ? studioPanel : ""}
+      ${state.page === "studio" ? '<section id="mm-studio-root" class="mm-studio-root"></section>' : ""}
+      ${state.page === "studio" && studioAccountsEnabled() === false ? studioPanel : ""}
       ${state.page === "accueil" && !state.query ? `<section class="mm-welcome">
         <div><p class="mm-kicker">BIENVENUE SUR MAURITANIAN MUSIC</p>
           <h1>La bande-son<br>de <em>notre pays.</em></h1>
@@ -295,7 +298,7 @@ function renderHome() {
       </section>` : ""}
       ${state.page === "artiste" ? renderArtistProfile() : ""}
       ${state.page === "album" ? `<section class="mm-album-detail-head"><button data-page="artiste">← Retour au profil de ${escapeHtml(state.artistName)}</button><p class="mm-kicker">ALBUM / EP · ${escapeHtml(state.artistName)}</p><h1>${escapeHtml(state.albumName)}</h1></section>` : ""}
-      <section class="mm-section mm-catalogue">${state.page === "studio" ? '<p class="mm-kicker">CATALOGUE DE L’ARTISTE</p>' : ""}
+      ${state.page === "studio" && studioAccountsEnabled() !== false ? "" : `<section class="mm-section mm-catalogue">${state.page === "studio" ? '<p class="mm-kicker">CATALOGUE DE L’ARTISTE</p>' : ""}
         <div class="mm-section-head"><div><p class="mm-kicker">${state.page === "bibliotheque" ? "PERSONNEL" : "LE CATALOGUE"}</p><h2>${title}</h2><p class="mm-section-intro">${intro}</p></div>${state.page === "playlist" ? `<div class="mm-playlist-actions"><button data-rename-playlist>Renommer</button><button data-delete-playlist>Supprimer</button></div>` : state.page === "artiste" ? `<button class="mm-follow-artist ${state.followedArtists.includes(state.artistName) ? "following" : ""}" data-follow-artist aria-pressed="${state.followedArtists.includes(state.artistName) ? "true" : "false"}">${state.followedArtists.includes(state.artistName) ? "✓ Suivi" : "+ Suivre l’artiste"}</button>` : ""}</div>
         <div class="mm-filter-row">
           <div class="mm-filter-groups">
@@ -311,11 +314,18 @@ function renderHome() {
           <button class="mm-favorite ${isFavorite(track) ? "active" : ""}" data-favorite="${escapeHtml(trackId(track))}" aria-label="${isFavorite(track) ? "Retirer des favoris" : "Ajouter aux favoris"}" aria-pressed="${isFavorite(track) ? "true" : "false"}">${isFavorite(track) ? "♥" : "♡"}</button>
           ${state.page === "playlist" ? `<button class="mm-add-playlist mm-remove-playlist" data-remove-playlist="${escapeHtml(trackId(track))}" aria-label="Retirer de cette playlist">−</button>` : `<button class="mm-add-playlist" data-add-playlist="${escapeHtml(trackId(track))}" aria-label="Ajouter à une playlist">＋</button>`}
         </div>`).join("")}</div>` : emptyCatalogueMarkup}
-      </section>
+      </section>`}
       <footer class="mm-footer"><span>MAURITANIAN MUSIC</span><span>Une scène. Plusieurs langues. Une identité musicale.</span><span>© 2026</span></footer>
     </main>
     ${renderPlayer()}
   </div>`;
+  const studioSlot = document.querySelector("#mm-studio-root");
+  if (studioSlot && preservedStudio) studioSlot.replaceWith(preservedStudio);
+  else if (studioSlot) mountStudio(studioSlot, {
+    onSessionChange: () => { if (state.page === "studio") renderHome(); },
+    // A release was published or archived: refresh the public catalogue.
+    onCatalogueChange: () => { loadTracks().then(renderHome); }
+  });
   bindHomeEvents();
 }
 function renderPlayer() {
@@ -724,8 +734,10 @@ if ("serviceWorker" in navigator) {
   }, { once: true });
 }
 window.addEventListener("hashchange", render);
+if (consumeAccountLinks()) state.page = "studio";
 loadTracks().then(() => {
   if (location.hash === "#admin") return;
+  if (state.page === "studio") { renderHome(); return; }
   const sharedTrackId = new URLSearchParams(location.search).get("track");
   const sharedTrack = sharedTrackId ? state.tracks.find(track => String(trackId(track)) === String(sharedTrackId)) : null;
   if (sharedTrack) {
