@@ -54,6 +54,9 @@ function makeEnv(initial = []) {
         : object.data;
       return { body: new Response(data).body };
     },
+    async delete(key) {
+      objects.delete(key);
+    },
     objects
   };
   return { MUSIC_STORE: store, UPLOAD_TOKEN: "test-upload-token", ASSETS: { fetch: async () => new Response("asset") } };
@@ -276,4 +279,76 @@ test("catalogue pagination exposes a continuation cursor without losing tracks",
   assert.equal(second.tracks[0].title, "Track 1000");
   assert.ok(env.MUSIC_STORE.maxConcurrentHeadRequests <= 40);
   assert.ok(env.MUSIC_STORE.maxConcurrentHeadRequests > 1);
+});
+
+
+const ADMIN = { Authorization: "Bearer test-upload-token" };
+
+test("admin session accepts only the upload token", async () => {
+  const env = makeEnv();
+  assert.equal((await call(env, "/api/admin/session")).status, 401);
+  assert.equal((await call(env, "/api/admin/session", { headers: { Authorization: "Bearer wrong" } })).status, 401);
+  assert.equal((await call(env, "/api/admin/session", { headers: ADMIN })).status, 200);
+  assert.equal((await call(env, "/api/admin/session", { method: "POST", headers: ADMIN })).status, 405);
+});
+
+test("admin upload decodes URI-encoded metadata such as Arabic titles", async () => {
+  const env = makeEnv();
+  const response = await call(env, "/api/upload", {
+    method: "POST",
+    headers: {
+      ...ADMIN,
+      "Content-Type": "audio/mpeg",
+      "Content-Length": "2",
+      "X-Metadata-Encoding": "uri",
+      "X-Track-Title": encodeURIComponent("أغنية"),
+      "X-Track-Artist": encodeURIComponent("Ousmane Diaw")
+    },
+    body: new Uint8Array([1, 2])
+  });
+  assert.equal(response.status, 201);
+  const { key } = await response.json();
+  assert.equal(env.MUSIC_STORE.objects.get(key).customMetadata.title, "أغنية");
+  const listed = await (await call(env, "/api/tracks")).json();
+  assert.equal(listed.tracks[0].source, "admin");
+});
+
+test("admin can edit metadata and delete an admin-uploaded track", async () => {
+  const env = makeEnv([makeR2Object("tracks/a.mp3", [5, 6, 7], { title: "Old", artist: "A", artistCity: "Kaédi" })]);
+  const unauthorized = await call(env, "/api/admin/tracks?key=tracks/a.mp3", { method: "DELETE" });
+  assert.equal(unauthorized.status, 401);
+  assert.ok(env.MUSIC_STORE.objects.has("tracks/a.mp3"));
+
+  const edited = await call(env, "/api/admin/tracks?key=tracks/a.mp3", {
+    method: "PATCH",
+    headers: { ...ADMIN, "Content-Type": "application/json" },
+    body: JSON.stringify({ title: "  Nouveau titre ", genre: "Afro" })
+  });
+  assert.equal(edited.status, 200);
+  const stored = env.MUSIC_STORE.objects.get("tracks/a.mp3");
+  assert.equal(stored.customMetadata.title, "Nouveau titre");
+  assert.equal(stored.customMetadata.genre, "Afro");
+  assert.equal(stored.customMetadata.artistCity, "Kaédi");
+  assert.deepEqual([...stored.data], [5, 6, 7]);
+
+  const unknownField = await call(env, "/api/admin/tracks?key=tracks/a.mp3", {
+    method: "PATCH",
+    headers: { ...ADMIN, "Content-Type": "application/json" },
+    body: JSON.stringify({ source: "studio" })
+  });
+  assert.equal(unknownField.status, 400);
+
+  const removed = await call(env, "/api/admin/tracks?key=tracks/a.mp3", { method: "DELETE", headers: ADMIN });
+  assert.equal(removed.status, 200);
+  assert.equal(env.MUSIC_STORE.objects.has("tracks/a.mp3"), false);
+  assert.equal((await call(env, "/api/admin/tracks?key=tracks/a.mp3", { method: "DELETE", headers: ADMIN })).status, 404);
+});
+
+test("admin cannot touch studio tracks or keys outside the catalogue", async () => {
+  const env = makeEnv([makeR2Object("tracks/s.mp3", [1], { source: "studio", trackId: "x" })]);
+  const studio = await call(env, "/api/admin/tracks?key=tracks/s.mp3", { method: "DELETE", headers: ADMIN });
+  assert.equal(studio.status, 409);
+  assert.ok(env.MUSIC_STORE.objects.has("tracks/s.mp3"));
+  const outside = await call(env, "/api/admin/tracks?key=" + encodeURIComponent("../secret"), { method: "DELETE", headers: ADMIN });
+  assert.equal(outside.status, 404);
 });
